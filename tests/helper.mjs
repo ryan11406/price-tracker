@@ -162,7 +162,7 @@ test('flights: Google’s usual range counts at once, and home fares go under yo
 test('interest areas: a drop this app saw is told apart from a store’s own claim', async () => {
   const env = makeEnv();
   let price = 100;
-  await online([['google_shopping', () => shop(['Golf Balls Dozen A', price, 'Walmart'], ['Golf Balls Dozen B', 20, 'Walmart', { extracted_old_price: 40 }], ['Golf Balls Dozen C', 30, 'Walmart', { extracted_old_price: 31 }])]], async () => {
+  await online([['google_shopping', () => shop(['Titleist Golf Balls Dozen A', price, 'Walmart'], ['Titleist Golf Balls Dozen B', 20, 'Walmart', { extracted_old_price: 40 }], ['Titleist Golf Balls Dozen C', 30, 'Walmart', { extracted_old_price: 31 }])]], async () => {
     await call(env, '/config', { body: { interests: [{ id: 'golf', name: 'Golf', words: ['golf'], finds: ['golf balls dozen'] }] } });
     await env.shelf.checkArea('golf');
     price = 70;
@@ -282,5 +282,30 @@ test('several home airports go in one search, and a settings-only file leaves yo
     const { data: box } = await call(env, '/data');
     assert.ok(box.data.some(([k]) => k === 'fare:JFK,LGA,EWR:week:DEN'));
     assert.equal((await call(makeEnv(), '/data', { body: box })).data.items.length, 1);
+  });
+});
+
+test('only good brands are recommended, but what you track yourself is never blocked', async () => {
+  const env = makeEnv();
+  await online([
+    ['google_shopping', shop(['ZZTORCH 990000 Lumen Flashlight', 12, 'Walmart'], ['Olight Baton Flashlight', 60, 'Walmart'], ['Streamlight MicroStream Flashlight', 35, 'Walmart'], ['Fenix PD36R Flashlight', 90, 'Walmart'])],
+    ['dealnews', rss(['ZZTORCH flashlight for $9', 'https://www.dealnews.com/a'], ['Olight flashlight for $40', 'https://www.dealnews.com/b'])],
+  ], async () => {
+    await call(env, '/config', { body: { interests: [{ id: 'edc', name: 'EDC', words: ['flashlight'], finds: ['flashlight'] }] } });
+    await env.shelf.checkArea('edc');
+    await call(env, '/feeds', { body: {} });
+    const { data: made } = await call(env, '/items', { body: { name: 'ZZTORCH 990000 Lumen Flashlight', like: 'flashlight' } });
+    await call(env, `/items/${made.id}/check`, { body: {} });
+    let { data } = await call(env, '/state');
+    assert.equal(data.items[0].price, 12);
+    assert.deepEqual(data.rates[0].picks.map((p) => p.title.split(' ')[0]).sort(), ['Olight', 'Streamlight']);
+    assert.equal(data.rates[0].history[0][1], 60, 'junk doesn’t drag the going rate down');
+    assert.deepEqual(data.deals.map((d) => [d.brand, d.plain]).sort(), [['Olight', false], [null, true]].sort());
+    ({ data } = await call(env, '/brands', { body: { avoid: 'olight' } }));
+    assert.deepEqual(data.deals.map((d) => d.brand), [null]);
+    ({ data } = await call(env, '/brands', { body: { like: 'ZZTORCH' } }));
+    assert.equal(data.deals[0].plain, false);
+    ({ data } = await call(env, '/brands', { body: { forget: 'Olight' } }));
+    assert.equal(data.deals.length, 2);
   });
 });

@@ -32,7 +32,7 @@ const itemRow = (i) => {
 const routeRow = (r) => label({ title: `${leavesText(r)} to ${r.name || AIRPORTS[r.to] || r.to}`, price: r.price, good: r.verdict.good, extra: spark(r.history), lines: [r.past ? 'This trip has passed' : r.price ? r.verdict.text : r.none ? 'No flights found for these dates' : 'Waiting for its first check', comma(datesText(r.out, r.back), r.price ? stopsText(r.stops).toLowerCase() : '')], onclick: () => openRoute(r.id) });
 const tripRow = (t) => label({ title: comma(t.name, t.country === 'United States' ? '' : t.country), price: t.price, good: t.verdict.good, lines: [t.verdict.why === 'new' ? null : t.verdict.text, comma(datesText(t.out, t.back)), comma(stopsText(t.stops), hoursText(t.minutes), t.airline)], onclick: () => openTrip(t) });
 const proofText = (d) => (d.proof === 'seen' ? `Was ${dollars(d.was)} when last checked` : d.was ? `Store says it was ${dollars(d.was)}` : null);
-const dealRow = (d) => label({ title: d.title, price: d.price, tag: d.price ? null : 'See deal', good: d.proof === 'seen', lines: [d.like ? `Like the ${d.why.join(' and ')} deals you open` : null, proofText(d), comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at))], onclick: () => openDeal(d) });
+const dealRow = (d) => label({ title: d.title, price: d.price, tag: d.price ? null : 'See deal', good: d.proof === 'seen', lines: [d.like ? `Like the ${d.why.join(' and ')} deals you open` : null, d.plain ? 'No brand Haggle recognizes' : null, proofText(d), comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at))], onclick: () => openDeal(d) });
 
 // ---- Deals ----
 export function drawDeals() {
@@ -41,7 +41,7 @@ export function drawDeals() {
   const best = [...s.items.filter((i) => i.verdict.good).map(itemRow), ...s.routes.filter((r) => r.verdict.good && !r.past).map(routeRow), ...Object.values(s.trips).flatMap((t) => t.rows).filter((t) => t.verdict.good).slice(0, 3).map(tripRow)];
   const pick = (id, name) => { const b = btn(name, () => { view.area = id; view.shown = 40; app.redraw(); }); b.setAttribute('aria-pressed', String(view.area === id)); return b; };
   if (!['mine', 'all'].includes(view.area) && !areaName(view.area)) view.area = 'mine';
-  const deals = s.deals.filter((d) => (view.area === 'all' ? true : view.area === 'mine' ? d.areas.length || d.like : d.areas.includes(view.area)));
+  const deals = s.deals.filter((d) => (view.area === 'all' ? true : d.plain ? false : view.area === 'mine' ? d.areas.length || d.like : d.areas.includes(view.area)));
   if (view.area === 'all') deals.sort((a, b) => b.at - a.at);
   const rates = s.rates.filter((r) => r.area === view.area);
   return [
@@ -62,9 +62,11 @@ export function drawDeals() {
 function openRate(r) {
   const now = r.history.at(-1)[1];
   sheet(r.name[0].toUpperCase() + r.name.slice(1), el('div', { className: 'big' }, priceText(Math.round(now)), el('p', {}, 'Typical price at trusted stores', el('small', `Checked ${shortDay(r.history.at(-1)[0])}`))),
-    heading('Well reviewed, at or near that price'),
-    r.picks.length ? r.picks.map((o) => el('div', { className: 'offer' }, el('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer', onclick: () => learned('go', { title: o.title, area: r.area }) }, el('b', o.title), el('small', comma(o.store, `${o.rating} stars from ${o.reviews.toLocaleString('en-US')}`))), priceText(o.price), btn('+', () => addItem({ name: o.title, area: r.area, like: r.name }), 'round', `Track ${o.title}`))) : el('p', { className: 'small' }, 'Nothing had enough good reviews last time. It’s checked again on its next turn.'));
+    heading('Good brands, well reviewed, near that price'),
+    r.picks.length ? r.picks.map((o) => el('div', { className: 'offer' }, el('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer', onclick: () => learned('go', { title: o.title, area: r.area }) }, el('b', o.title), el('small', comma(o.store, `${o.rating} stars from ${o.reviews.toLocaleString('en-US')}`))), priceText(o.price), btn('+', () => addItem({ name: o.title, area: r.area, like: r.name }), 'round', `Track ${o.title}`))) : el('p', { className: 'small' }, 'Nothing from a good brand had enough reviews last time. It’s checked again on its next turn.'));
 }
+
+const avoid = (brand, after) => btn(`No more ${brand}`, async (e) => { if (confirm(`Stop recommending ${brand}? You can undo this in Settings, under Good brands.`) && await run(e.target, () => send('/brands', { avoid: brand }))) { after(); toast(`${brand} won’t be recommended`); } }, 'quiet');
 
 function openDeal(d) {
   learned('open', d);
@@ -74,7 +76,8 @@ function openDeal(d) {
     el('div', { className: 'big' + (d.proof === 'seen' ? ' good' : '') }, d.price ? priceText(d.price) : null, el('p', {}, proofText(d) || `${d.find ? 'At' : 'Posted on'} ${d.source}`, el('small', ago(d.at)))),
     d.proof === 'store' ? el('p', { className: 'small' }, 'That earlier price is the store’s own claim. Haggle hasn’t seen it charge that much.') : null,
     d.source !== 'The Flight Deal' && !d.find ? el('p', { className: 'small' }, 'Posted deals can end at any time. Check the price on the store’s page.') : null,
-    el('div', { className: 'row' }, btn('Track this item', () => addItem({ name: d.title.replace(/\s+(for|from|at)\s+\$.*$/i, '').replace(/\s*\$[\d,.]+.*$/, ''), area: d.areas[0] }), 'quiet'), btn('Hide', async (e) => { if (await run(e.target, () => send('/hide', { id: d.id }))) { closeSheet(); learned('hide', d); } }, 'quiet')),
+    d.brand ? null : d.plain ? el('p', { className: 'small' }, 'This title doesn’t name a brand on your good list, so it only shows under Everything.') : null,
+    el('div', { className: 'row' }, btn('Track this item', () => addItem({ name: d.title.replace(/\s+(for|from|at)\s+\$.*$/i, '').replace(/\s*\$[\d,.]+.*$/, ''), area: d.areas[0] }), 'quiet'), btn('Hide', async (e) => { if (await run(e.target, () => send('/hide', { id: d.id }))) { closeSheet(); learned('hide', d); } }, 'quiet'), d.brand ? avoid(d.brand, closeSheet) : null),
     actions(go));
 }
 
@@ -123,7 +126,7 @@ export function openItem(id) {
     i.offers.length ? i.offers.map((o) => offerRow(o)) : el('p', { className: 'small' }, i.missed && !i.unsure.length ? 'No store listing matched the full name. Try a shorter one, like brand and model only.' : i.unsure.length ? 'Only stores Haggle doesn’t vouch for had it.' : 'Not checked yet.'),
     i.pageNote ? el('p', { className: 'small' }, `Your link: ${i.pageNote}`) : null,
     i.similar.length || i.like ? heading('Similar options') : null,
-    i.similar.length ? i.similar.map((o) => offerRow(o, true)) : i.like ? el('p', { className: 'small' }, `Searches for “${i.like}” about once a week.`) : null,
+    i.similar.length ? i.similar.map((o) => offerRow(o, true)) : i.like ? el('p', { className: 'small' }, `Searches for “${i.like}” about once a week, and shows only good brands at trusted stores.`) : null,
     i.unsure.length ? el('details', { className: 'more' }, el('summary', `${i.unsure.length} from stores Haggle doesn’t vouch for`), el('p', { className: 'small' }, 'These never set the price or send alerts. Trust a store only if you know it.'), i.unsure.map((o) => el('div', { className: 'offer' }, el('span', {}, o.store, el('small', o.title)), priceText(o.price), btn('Trust', async (e) => { if (confirm(`Count prices from ${o.store} from now on?`) && await run(e.target, () => send('/stores', { trust: o.store }))) { openItem(id); toast(`${o.store} now counts`); } }, 'quiet slim', `Trust ${o.store}`)))) : null,
     el('div', { className: 'row' }, btn('Check now', async (e) => { if (await run(e.target, () => send(`/items/${id}/check`, {}))) openItem(id); }, 'quiet'), btn('Edit', () => addItem(i), 'quiet')),
     best ? actions(openLink(`Open at ${best.store}`, best.link)) : null);

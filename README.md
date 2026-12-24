@@ -8,6 +8,8 @@ A personal price tracker: a Home Screen web app (this folder, on GitHub Pages) a
 
 Only trusted stores count by default: well-known retailers and brands' own stores (`helper/src/trust.js`), plus any you add. Marketplace sellers never set a price.
 
+Recommendations (deals, similar options, picks) also need a well-regarded brand (`helper/src/brands.js`), judged by reputation and not by where it's made. Items you track yourself are never blocked by brand.
+
 A price turns green only when it's at your target or really low against prices this app (or, for flights, Google) has seen. A store's own "was" price never counts.
 
 - Setup: [SETUP.md](SETUP.md)
@@ -16,6 +18,6 @@ A price turns green only when it's at your target or really low against prices t
 - No keys or personal details belong in this repo. Keys live only in Cloudflare's encrypted secrets, and what you track lives only in your helper.
 
 App files: `app.js` start-up and helper calls, `screens.js` Deals, Items and Flights, `settings.js`, `ui.js` shared pieces, `chart.js`, `demo.js` sample data.
-Helper files: `shelf.js` storage, schedule and alerts, `match.js` what counts as the same item and a good price, `trust.js` which stores count, `sources.js` where prices come from, `push.js` notifications.
+Helper files: `shelf.js` storage, schedule and alerts, `match.js` what counts as the same item and a good price, `trust.js` which stores count, `brands.js` which brands are worth recommending, `sources.js` where prices come from, `push.js` notifications.
 
 Prices: Google Shopping, Google Flights and Google Travel through [SerpApi](https://serpapi.com), stores' own product pages, and the public feeds of [DealNews](https://www.dealnews.com/rss/), [9to5Toys](https://9to5toys.com) and [The Flight Deal](https://www.theflightdeal.com). gun.deals and [Dappered](https://dappered.com) are read only if an interest asks for them. Stores that turn away automated readers are left alone.

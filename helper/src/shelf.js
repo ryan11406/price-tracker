@@ -2,6 +2,7 @@
 // Searches are the scarce part (250 a month free), so they are paced through the month and the most overdue goes first.
 import { Problem, account, shopping, explore, flights, page, publicPage, feed, fareFeed, sourceName, DEAL_FEEDS, EXTRA_FEEDS, LENGTHS, VIBES, webLink } from './sources.js';
 import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, telling, isUsed, ENOUGH } from './match.js';
+import { goodBrand, sameBrand } from './brands.js';
 import { trust, onMarket, plainName } from './trust.js';
 import { makeKeys, send, realEndpoint } from './push.js';
 
@@ -22,6 +23,7 @@ export const START = {
   alerts: { items: true, flights: true, deals: false },
   learn: true,
   stores: { strict: true, trusted: [] },
+  brands: { strict: true, liked: [], avoided: [] },
   zone: 'America/Los_Angeles',
 };
 
@@ -45,6 +47,7 @@ export function cleanConfig(c = {}, was = START) {
     alerts: Object.fromEntries(Object.entries({ ...was.alerts, ...(c.alerts || {}) }).filter(([k]) => k in START.alerts).map(([k, v]) => [k, !!v])),
     learn: c.learn === undefined ? was.learn !== false : !!c.learn,
     stores: { strict: (c.stores?.strict ?? was.stores?.strict) !== false, trusted: words(c.stores?.trusted ?? was.stores?.trusted ?? [], 80) },
+    brands: { strict: (c.brands?.strict ?? was.brands?.strict) !== false, liked: words(c.brands?.liked ?? was.brands?.liked ?? [], 80), avoided: words(c.brands?.avoided ?? was.brands?.avoided ?? [], 80) },
     zone,
   };
 }
@@ -55,6 +58,8 @@ const faded = (v, now) => (v ? v[0] * 0.5 ** ((now - v[1]) / (45 * DAY)) : 0);
 const gentle = (v) => Math.sign(v) * Math.log2(1 + Math.abs(v));
 // Does this store count, by your rules?
 const counts = (store, c) => c.stores?.strict === false || trust(store, c.stores?.trusted) === 'ok';
+// Worth recommending: a store that counts, and a brand with a name to protect.
+const worthy = (r, c) => counts(r.store, c) && goodBrand(r.title, c.brands, true).ok;
 const id8 = () => crypto.randomUUID().slice(0, 8);
 const dollars = (n) => '$' + (Number.isInteger(n) ? n.toLocaleString('en-US') : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
@@ -84,6 +89,7 @@ export class Shelf {
       case 'GET /state': return this.state();
       case 'POST /config': { const old = await this.config(); const next = cleanConfig(body, old); await this.s.put('config', next); if (next.flights.from !== old.flights.from) await this.forgetTrips(); return this.state(); }
       case 'POST /page': { const got = await page(body.url); return { ...got, known: trust(got.store, (await this.config()).stores?.trusted) === 'ok' }; }
+      case 'POST /brands': return this.setBrands(body);
       case 'POST /stores': return this.setStores(body);
       case 'POST /items': return this.saveItem(null, body);
       case 'POST /items/:id': return this.saveItem(id, body);
@@ -200,6 +206,19 @@ export class Shelf {
     return this.state();
   }
 
+  // Your say on brands: like one to have it count, avoid one to never see it again.
+  async setBrands(body) {
+    const c = await this.config();
+    const b = c.brands || START.brands;
+    const names = [body.like, body.avoid, body.forget].filter(Boolean).map((n) => text(n, 60));
+    const clear = (list) => list.filter((x) => !names.some((n) => sameBrand(n, x)));
+    const next = { strict: body.strict ?? b.strict, liked: clear(b.liked), avoided: clear(b.avoided) };
+    if (body.like) next.liked.unshift(text(body.like, 60));
+    if (body.avoid) next.avoided.unshift(text(body.avoid, 60));
+    await this.s.put('config', cleanConfig({ brands: next }, c));
+    return this.state();
+  }
+
   // Trust or drop a store, or turn the whole rule off. Every item is re-priced at once.
   async setStores(body) {
     const c = await this.config();
@@ -284,7 +303,7 @@ export class Shelf {
     const c = await this.config();
     const own = item.offers.find((o) => !o.out)?.price ?? item.price;
     const list = new Map((item.similar || []).filter((o) => now - o.at < 21 * DAY).map((o) => [o.title, o]));
-    for (const r of rows) if (counts(r.store, c)) list.set(r.title, { title: r.title, price: r.price, store: r.store, link: r.link, rating: r.rating, reviews: r.reviews, at: now });
+    for (const r of rows) if (worthy(r, c)) list.set(r.title, { title: r.title, price: r.price, store: r.store, link: r.link, rating: r.rating, reviews: r.reviews, at: now });
     const good = (o) => (o.rating >= 4 && o.reviews >= 20 ? 0 : 1);
     item.similar = [...list.values()].filter((o) => !(item.not || []).includes(o.title) && (!own || (o.price >= own * 0.3 && o.price <= own * 1.15))).sort((a, b) => good(a) - good(b) || a.price - b.price).slice(0, 10);
   }
@@ -311,7 +330,7 @@ export class Shelf {
     guide.turn += 1;
     guide.at = Date.now();
     await this.s.put(`area:${id}`, guide);
-    const rows = (await this.search(q, auto)).filter((r) => !r.used && !isUsed(r.title) && counts(r.store, c) && compare(q, r.title) && !skipped(r.title, area));
+    const rows = (await this.search(q, auto)).filter((r) => !r.used && !isUsed(r.title) && worthy(r, c) && compare(q, r.title) && !skipped(r.title, area));
     const seen = (await this.s.get(`seen:${id}`)) || {};
     const now = Date.now();
     const finds = guide.finds.filter((f) => now - f.at < 9 * DAY && !rows.some((r) => r.id === f.id));
@@ -437,7 +456,7 @@ export class Shelf {
     await this.s.put('posts', [...before.values()].filter((p) => now - p.at < 6 * DAY).sort((a, b) => b.at - a.at).slice(0, 360));
     await this.s.put('feeds', status);
     await this.s.put('feedsAt', now);
-    const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && this.areasOf(p, config.interests).length);
+    const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && goodBrand(p.title, config.brands).ok && this.areasOf(p, config.interests).length);
     const last = (await this.s.get('dealtold')) || 0;
     if (config.alerts.deals && mine.length && now - last > 20 * HOUR) {
       await this.s.put('dealtold', now);
@@ -479,7 +498,7 @@ export class Shelf {
       const marks = telling(d.title).map((w) => [w, word(w)]).filter(([, v]) => v).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
       const liked = marks.filter(([, v]) => v >= 3);
       // Nothing you listed, but close to things you keep going back to.
-      const like = !d.areas.length && (liked.length >= 2 || liked.some(([, v]) => v >= 8));
+      const like = !d.areas.length && !d.plain && (liked.length >= 2 || liked.some(([, v]) => v >= 8));
       const score = (d.areas.length ? Math.max(...d.areas.map((id) => level[id] ?? 0)) : -1) + marks.slice(0, 3).reduce((t, [, v]) => t + gentle(v) * 0.7, 0) + (d.pick ? 0.5 : 0) + (d.proof === 'seen' ? 3 : 0) - (now - d.at) / HOUR / 18;
       return { d: { ...d, like, why: like ? liked.slice(0, 2).map(([w]) => w) : null }, score, area: d.areas[0] || '' };
     }).sort((a, b) => b.score - a.score);
@@ -596,19 +615,20 @@ export class Shelf {
     const items = (await this.all('item')).map((i) => {
       const history = hists.get(`hist:${i.id}`) || [];
       const { told, not, ...rest } = i;
-      return { unsure: [], ...rest, similar: rest.similar.filter((o) => counts(o.store, c)), offers: rest.offers.map((o) => ({ ...o, known: trust(o.store, c.stores?.trusted) === 'ok' })), history: history.slice(-180), verdict: judge(history, i.price, i.target, today) };
+      return { unsure: [], ...rest, similar: rest.similar.filter((o) => worthy(o, c)).map((o) => ({ ...o, brand: goodBrand(o.title, c.brands, true).brand })), offers: rest.offers.map((o) => ({ ...o, known: trust(o.store, c.stores?.trusted) === 'ok' })), history: history.slice(-180), verdict: judge(history, i.price, i.target, today) };
     }).sort((a, b) => b.verdict.good - a.verdict.good || b.added - a.added);
     const routes = (await this.all('route')).map(({ told, ...r }) => { const history = hists.get(`hist:${r.id}`) || []; return { ...r, past: r.out <= today, history: history.slice(-180), verdict: this.fareVerdict(r, history, today) }; }).sort((a, b) => a.past - b.past || (a.out < b.out ? -1 : 1));
     const posts = ((await this.s.get('posts')) || []).filter((p) => !hidden.has(p.id));
     const allPosts = posts.filter((p) => p.from !== 'fd');
     const fairPosts = allPosts.filter((p) => this.fair(p, c));
-    const deals = fairPosts.map(({ text: _t, topics: _o, seller, from, was, ...p }) => ({ ...p, ...(was ? { was, proof: 'store' } : {}), source: sourceName(from), seller: seller || null, pick: from === 'dn-hot' || from === 'dn-pick', areas: this.areasOf({ ...p, from }, c.interests) }));
+    const judged = new Map(fairPosts.map((p) => [p.id, goodBrand(p.title, c.brands)]));
+    const deals = fairPosts.filter((p) => !judged.get(p.id).avoided).map(({ text: _t, topics: _o, seller, from, was, ...p }) => ({ ...p, ...(was ? { was, proof: 'store' } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, pick: from === 'dn-hot' || from === 'dn-pick', areas: this.areasOf({ ...p, from }, c.interests) }));
     const rates = [];
     for (const a of c.interests) {
       const guide = await this.s.get(`area:${a.id}`);
       if (!guide) continue;
-      for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && counts(f.store, c)) deals.push({ ...f, source: f.store, seller: f.store, pick: false, areas: [a.id] });
-      for (const f of a.finds) if (guide.rates[f]?.length) rates.push({ area: a.id, name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => counts(r.store, c)) });
+      for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && worthy(f, c)) deals.push({ ...f, brand: goodBrand(f.title, c.brands, true).brand, plain: false, source: f.store, seller: f.store, pick: false, areas: [a.id] });
+      for (const f of a.finds) if (guide.rates[f]?.length) rates.push({ area: a.id, name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => worthy(r, c)) });
     }
     const city = fareFeed(c.flights.from);
     const trips = {};
@@ -622,7 +642,7 @@ export class Shelf {
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
       fares: posts.filter((p) => p.from === 'fd').map(({ from, seller: _s, topics: _p, ...p }) => ({ ...p, local: !!city.local })),
       alerts: (await this.s.get('alerts')) || [], budget: { ...budget, areaDays: Math.round(this.areaEvery(c, budget)) }, feeds: Object.values((await this.s.get('feeds')) || {}),
-      ready: { search: !!this.env.SERPAPI_KEY, push: ((await this.s.get('subs')) || []).length > 0 }, ticked: (await this.s.get('ticked')) || null, trouble: (await this.s.get('trouble')) || null, dropped: allPosts.length - fairPosts.length, enough: ENOUGH,
+      ready: { search: !!this.env.SERPAPI_KEY, push: ((await this.s.get('subs')) || []).length > 0 }, ticked: (await this.s.get('ticked')) || null, trouble: (await this.s.get('trouble')) || null, dropped: allPosts.length - fairPosts.length, unbranded: deals.filter((d) => d.plain).length, enough: ENOUGH,
     };
   }
 

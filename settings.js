@@ -47,6 +47,7 @@ export function drawSettings(app, focus) {
       btn('Add an interest', () => editInterest(app, null, save), 'quiet wide')),
     group('learning', 'Learning', c.learn ? 'On' : 'Off', learning(app, save)),
     group('stores', 'Trusted stores', c.stores.strict ? 'Trusted only' : 'Any store', trustedStores(app)),
+    c.brands ? group('brands', 'Good brands', c.brands.strict ? 'Good brands only' : 'Any brand', goodBrands(app)) : null,
     group('flights', 'Trip options', f.from.split(',').join(', ') || 'No airport yet', field('Home airport codes', from, 'Separate several with commas. They’re searched together.'), field('Kind of place', vibe), el('div', {}, lengths), el('p', { className: 'small' }, 'Each length is searched every other day, so more lengths leave fewer searches for items.'), nonstop,
       el('div', { className: 'duo' }, field('US trips under', home), field('Abroad under', abroad)), el('p', { className: 'small' }, 'You’re told about any round trip under these.'), saveTrips),
     group('alerts', 'Alerts', s.ready.push ? 'On' : 'Off', alerts, el('p', { className: 'small' }, 'Nothing is sent between 10 pm and 8 am.'), allow),
@@ -61,8 +62,21 @@ export function drawSettings(app, focus) {
       el('div', { className: 'row' }, btn('Save a backup file', (e) => run(e.target, () => backup(app)), 'quiet'), el('label', { className: 'button quiet' }, 'Restore from file', file))),
     group('privacy', 'Privacy', '', el('p', 'Your list, targets and price history are kept in your own helper on Cloudflare, and a copy stays on this phone. Item names, airports and dates go to SerpApi, which runs the Google searches. Stores you link see the helper reading their page. Deal posts come from DealNews, 9to5Toys, The Flight Deal and any extra site you pick, and are matched inside your helper. What it learns from your taps stays there too.'),
       btn('Delete everything in the helper', (e) => { if (confirm('Delete every tracked item, flight and price history? This can’t be undone.')) run(e.target, async () => { await app.api('/data', null, 'DELETE'); await app.refresh(); toast('Everything was deleted'); }); }, 'danger wide')),
-    el('p', { className: 'small' }, 'Version 3'),
+    el('p', { className: 'small' }, 'Version 4'),
   ];
+}
+function goodBrands(app) {
+  const { config: { brands }, unbranded } = app.state;
+  const change = async (body) => { app.state = await app.api('/brands', body); app.redraw(); };
+  const strict = tick('Only recommend good brands', brands.strict, 'For deals, similar options and picks');
+  strict.input.onchange = () => change({ strict: strict.input.checked }).catch((e) => { strict.input.checked = !strict.input.checked; toast(e.message); });
+  const name = textBox('', { maxLength: 60, placeholder: 'Brand name' });
+  const say = (kind) => async (e) => run(e.target, async () => { if (name.value.trim().length < 2) throw new Error('Type a brand first.'); await change({ [kind]: name.value }); });
+  const rows = (title, list) => (list.length ? [el('p', { className: 'gap' }, title), list.map((n) => el('div', { className: 'entry' }, el('span', n), btn('Remove', (e) => run(e.target, () => change({ forget: n })), 'plain slim', `Remove ${n}`)))] : null);
+  return el('div', {}, strict,
+    el('p', { className: 'small' }, `Haggle starts with several hundred well-regarded names, chosen by reputation. Anything else is kept out of your interests, and things you track yourself are never blocked.${unbranded ? ` ${unbranded} recent posts name no brand it knows. They’re only under Everything.` : ''}`),
+    rows('Brands you added:', brands.liked), rows('Never recommend:', brands.avoided),
+    el('div', { className: 'gap' }, field('A brand it should know about', name)), el('div', { className: 'row' }, btn('Recommend it', say('like'), 'quiet'), btn('Never show it', say('avoid'), 'quiet')));
 }
 function trustedStores(app) {
   const { config: { stores }, dropped } = app.state;

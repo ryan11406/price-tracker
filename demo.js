@@ -9,12 +9,12 @@ const link = 'https://example.com/';
 export function sampleState() {
   const now = Date.now();
   const offer = (store, price, hours = 3, more = {}) => ({ title: 'Sample listing', store, price, link, known: true, at: now - hours * HOUR_MS, ...more });
-  const other = (title, store, price, rating, reviews) => ({ title, store, price, rating, reviews, link, at: now - 30 * HOUR_MS });
+  const other = (title, store, price, rating, reviews) => ({ title, store, price, rating, reviews, link, brand: null, at: now - 30 * HOUR_MS });
   const item = (id, name, area, price, history, verdict, offers, similar, more = {}) => ({ id, name, area, price, history, verdict, offers, unsure: [], similar, added: now, url: null, like: 'golf balls', target: null, used: false, quiet: false, wide: true, searched: now, ...more });
   const trip = (code, name, country, price, out, len, stops, minutes, airline, verdict = { good: false, why: 'usual', text: 'About the usual price', usual: price, seen: 9 }) => ({ code, name, country, price, out: inDays(out), back: inDays(out + len), stops, minutes, airline, link, length: 'week', verdict });
-  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, pick: false, like: false, why: null, ...more });
+  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, like: false, why: null, ...more });
   return {
-    now, enough: 4, ticked: now - 2 * HOUR_MS, trouble: null, dropped: 3, ready: { search: true, push: false },
+    now, enough: 4, ticked: now - 2 * HOUR_MS, trouble: null, dropped: 3, unbranded: 1, ready: { search: true, push: false },
     config: {
       interests: [
         { id: 'golf', name: 'Golf', words: ['golf', 'titleist', 'callaway', 'taylormade', 'rangefinder', 'putter', 'wedge'], finds: ['golf balls dozen', 'golf rangefinder'], skip: [], level: 0, extra: null },
@@ -22,7 +22,7 @@ export function sampleState() {
         { id: 'food', name: 'Food', words: ['protein powder', 'whey', 'creatine', 'air fryer', 'coffee'], finds: ['whey protein powder 5 lb'], skip: [], level: 0, extra: null },
         { id: 'tech', name: 'Tech', words: ['iphone', 'airpods', 'headphones', 'usb-c'], finds: ['wireless earbuds'], skip: [], level: 0, extra: null },
       ],
-      flights: { from: 'LAX', lengths: ['weekend', 'week'], vibe: 'any', nonstop: false, underHome: 120, underAbroad: 450 }, alerts: { items: true, flights: true, deals: false }, learn: true, stores: { strict: true, trusted: [] }, zone: 'America/Los_Angeles',
+      flights: { from: 'LAX', lengths: ['weekend', 'week'], vibe: 'any', nonstop: false, underHome: 120, underAbroad: 450 }, alerts: { items: true, flights: true, deals: false }, learn: true, stores: { strict: true, trusted: [] }, brands: { strict: true, liked: [], avoided: [] }, zone: 'America/Los_Angeles',
     },
     items: [
       item('s1', 'Tour golf balls, 1 dozen', 'golf', 41.99, daily([62, 54.99], [48, 49.99], [40, 54.99], [17, 51.99], [9, 54.99], [1, 41.99]), { good: true, why: 'low', text: 'Lowest seen, 24% under usual', usual: 54.99, low: 49.99, seen: 62, off: 24 }, [offer('Fairway Shop', 41.99), offer('Big Green Sports', 49.99), offer('Clubhouse Direct', 54.99, 26)], [other('Soft urethane golf balls, 12 pack', 'Fairway Shop', 29.99, 4.6, 812), other('Three piece distance golf balls, dozen', 'Big Green Sports', 32.5, 4.4, 240)], { target: 45, unsure: [{ title: 'Sample listing', store: 'Unknown Bargain Outlet', price: 22.5, link, at: now }] }),
@@ -43,7 +43,7 @@ export function sampleState() {
       deal('d4', '6-quart air fryer for $48', 48, ['food'], 11),
       deal('d5', 'USB-C chargers and cables, up to 60% off', null, ['tech'], 14),
       deal('d7', 'Rechargeable pocket flashlight and pen set', 34, [], 4, { like: true, why: ['flashlight', 'pocket'] }),
-      deal('d6', 'Winter jackets from $35', 35, [], 5),
+      deal('d6', 'Winter jackets from $35', 35, [], 5, { plain: true }),
     ],
     fares: [{ id: 'f1', title: 'Sample Air: Los Angeles – Oslo, Norway. $451 (Basic Economy) / $561 (Regular Economy). Roundtrip', price: 451, link, at: now - 7 * HOUR_MS, text: '', local: true }],
     alerts: [{ id: 'a1', at: now - 26 * HOUR_MS, seen: false, kind: 'item', ref: 's1', title: 'Tour golf balls, 1 dozen: $41.99', text: 'At your target at Fairway Shop', link }, { id: 'a2', at: now - 50 * HOUR_MS, seen: true, kind: 'route', ref: 'r1', title: 'LAX to Honolulu: $287', text: 'Low. Usually $340 to $520', link }],
@@ -58,6 +58,7 @@ export async function sampleApi(app, path, body, method) {
   const [, kind, id, act] = path.split('/');
   if (path === '/act') return { ok: true };
   if (path === '/taste') s.taste = body ? { more: s.taste.more.filter((w) => w !== body.forget), less: s.taste.less.filter((w) => w !== body.forget) } : { more: [], less: [] };
+  else if (path === '/brands') { const b = s.config.brands; if ('strict' in body) b.strict = body.strict; for (const n of [body.like, body.avoid, body.forget]) { b.liked = b.liked.filter((x) => x !== n); b.avoided = b.avoided.filter((x) => x !== n); } if (body.like) b.liked.push(body.like); if (body.avoid) b.avoided.push(body.avoid); }
   else if (path === '/stores') { const t = s.config.stores; if ('strict' in body) t.strict = body.strict; if (body.trust) t.trusted.push(body.trust); if (body.forget) t.trusted = t.trusted.filter((x) => x !== body.forget); if (body.trust) s.items.forEach((i) => { i.unsure = i.unsure.filter((o) => o.store !== body.trust); }); }
   else if (path === '/seen') s.alerts.forEach((a) => { a.seen = true; });
   else if (path === '/hide') s.deals = s.deals.filter((d) => d.id !== body.id);
