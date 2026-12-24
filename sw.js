@@ -1,7 +1,7 @@
 // Keeps the app on the phone so it opens with no signal, and shows alerts.
 // Change this number whenever any app file changes.
-const VERSION = 'haggle-app-2';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'ui.js', 'screens.js', 'settings.js', 'chart.js', 'store.js', 'touch.js', 'airports.js', 'demo.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const VERSION = 'haggle-app-3';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'ui.js', 'screens.js', 'settings.js', 'chart.js', 'store.js', 'touch.js', 'airports.js', 'demo.js', 'manifest.webmanifest', 'tag-180.png', 'tag-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 // Your other apps share this web address, so only this app's own copies are cleaned up.
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('haggle-app-') && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
@@ -14,7 +14,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data.json(); } catch { /* an empty alert still has to show something */ }
-  e.waitUntil(self.registration.showNotification(m.title || 'A price changed', { body: m.body || 'Open Haggle to see it.', icon: 'icon-180.png', tag: m.url || undefined, data: m.url || './' }));
+  e.waitUntil(self.registration.showNotification(m.title || 'A price changed', { body: m.body || 'Open Haggle to see it.', icon: 'tag-180.png', tag: m.url || undefined, data: m.url || './' }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
