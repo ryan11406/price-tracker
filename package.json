@@ -1,0 +1,1 @@
+{ "name": "price-tracker", "private": true, "type": "module", "scripts": { "test": "node --test tests/match.mjs tests/helper.mjs tests/app.mjs" } }

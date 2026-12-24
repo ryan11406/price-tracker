@@ -1,0 +1,99 @@
+// Start-up, the tabs, and talking to the helper.
+import { $, el, btn, readySheets, closeSheet, ago } from './ui.js';
+import { recall, keep } from './store.js';
+import { useApp, drawDeals, drawItems, drawFlights, addSheet, openItem, openRoute } from './screens.js';
+import { drawSettings } from './settings.js';
+import { sampleState, sampleApi } from './demo.js';
+
+const TABS = { deals: drawDeals, items: drawItems, flights: drawFlights, settings: () => drawSettings(app, app.focus) };
+let tab = 'deals';
+let offline = '';
+
+async function callHelper(path, body, method) {
+  const [url, code] = await Promise.all([recall('url'), recall('code')]);
+  let res;
+  try {
+    res = await fetch(url + path, { method: method || (body ? 'POST' : 'GET'), headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(90000) });
+  } catch (e) {
+    throw Object.assign(new Error(navigator.onLine === false ? 'You’re offline. Try again when you have a connection.' : e.name === 'TimeoutError' ? 'That took too long. Try again in a minute.' : 'Couldn’t reach your helper. Check your connection and its address in Settings.'), { lost: true });
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Helper error ${res.status}.`);
+  if (data.config) keep('state', data).catch(() => {});
+  return data;
+}
+
+const app = {
+  state: null, sample: true, focus: null,
+  api: (...args) => (app.sample ? sampleApi(app, ...args) : callHelper(...args)),
+  redraw() {
+    $('view').replaceChildren(...TABS[tab]().flat(3).filter(Boolean));
+    app.focus = null;
+    for (const b of document.querySelectorAll('nav [data-tab]')) { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+    drawNotice();
+  },
+  go(to, focus) { closeSheet(); tab = to; app.focus = focus || null; app.redraw(); scrollTo(0, 0); },
+  async connect() { const got = await callHelper('/ping'); app.sample = false; return got; },
+  async refresh() {
+    try { app.state = await app.api('/state'); offline = ''; } catch (e) { offline = e.message; if (!app.state) throw e; }
+    app.redraw();
+  },
+};
+useApp(app);
+
+function drawNotice() {
+  const s = app.state;
+  const first = (text, label, act) => el('p', { className: 'note' }, el('span', text), label ? btn(label, act, 'slim') : null);
+  $('notice').replaceChildren(...[
+    app.sample ? first('These are made-up sample prices. Connect your helper to track real ones.', 'Connect', () => app.go('settings', 'helper')) : null,
+    offline ? first(`${offline} Showing prices from ${ago(s.now)}.`) : null,
+    !app.sample && !s.ready.search && tab !== 'settings' ? first('Add your SerpApi key to search stores and flights.', 'How', () => app.go('settings', 'searches')) : null,
+  ].filter(Boolean));
+}
+
+const follow = (hash) => {
+  const [, kind, id] = /^#(item|route|flights|deals)(?:=([\w-]+))?$/.exec(hash || '') || [];
+  if (!kind) return;
+  app.go({ item: 'items', route: 'flights' }[kind] || kind);
+  if (kind === 'item') openItem(id); else if (kind === 'route') openRoute(id);
+  history.replaceState(null, '', './');
+};
+
+(async () => {
+  readySheets();
+  $('install').hidden = navigator.standalone !== false;
+  document.querySelectorAll('nav [data-tab]').forEach((b) => { b.onclick = () => app.go(b.dataset.tab); });
+  $('add').onclick = () => addSheet();
+  navigator.storage?.persist?.().catch(() => {});
+  app.sample = !((await recall('url')) && (await recall('code')));
+  app.state = app.sample ? sampleState() : (await recall('state')) || null;
+  const link = location.hash;
+  if (app.state) { app.redraw(); follow(link); }
+  if (!app.sample) {
+    const had = !!app.state;
+    try { await app.refresh(); if (!had) follow(link); } catch (e) {
+      // Connected before, but nothing is saved here yet and the helper can't be reached.
+      $('view').replaceChildren(el('header', {}, el('h1', 'Haggle')), el('div', { className: 'panel' }, el('h2', 'Can’t load your prices'), el('p', e.message), btn('Try again', () => location.reload())));
+    }
+  }
+})();
+
+let left = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { left = Date.now(); return; }
+  if (!app.sample && app.state && Date.now() - left > 60000 && !$('sheet').open && !document.activeElement?.matches('input, select, textarea')) app.refresh().catch(() => {});
+});
+
+// A new version downloads in the background, then takes over: at once if you've only just opened the app
+// and aren't in the middle of something, otherwise when you tap Reload.
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const workers = navigator.serviceWorker;
+  const firstVisit = !workers.controller;
+  workers.addEventListener('message', (e) => { if (e.data?.open !== undefined && app.state) app.refresh().then(() => follow(e.data.open), () => {}); });
+  workers.addEventListener('controllerchange', () => {
+    if (firstVisit) return;
+    const busy = document.querySelector('dialog[open]') || document.activeElement?.matches('input, select, textarea');
+    if (performance.now() < 15000 && !busy) location.reload(); else { $('update').hidden = false; $('update').querySelector('button').onclick = () => location.reload(); }
+  });
+  workers.register('sw.js').then((reg) => document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); })).catch(() => {});
+}

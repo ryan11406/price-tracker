@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Tracks prices on the things you want, finds deals in your interests, and watches for cheap flights.">
+<meta name="theme-color" content="#dde2e5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#20262b" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Haggle">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<title>Haggle</title>
+</head>
+<body>
+<main>
+  <p id="update" class="note" hidden><span>A new version is ready.</span><button class="slim">Reload</button></p>
+  <p id="install" class="note" hidden>Open this page in Safari, tap Share, then Add to Home Screen. Alerts only work in the Home Screen app.</p>
+  <div id="notice" aria-live="polite"></div>
+  <div id="view"></div>
+</main>
+<nav aria-label="Main">
+  <button data-tab="deals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.500V4h7.500l8.500 8.500-7.500 7.500z"/><circle cx="8.200" cy="8.200" r="1.200"/></svg>Deals</button>
+  <button data-tab="items"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 6l5 5 4-3.500 8 9M20.500 11.500v5h-5"/></svg>Items</button>
+  <button id="add" aria-label="Track something new">+</button>
+  <button data-tab="flights"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l2-1 3.500 1.500 4-2.500L6 6l2-.800 8.500 4 3-1.700c1.500-.800 2.500.900 1 1.900L9 16.500 5.500 16z"/></svg>Flights</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
+</nav>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" popover="manual" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

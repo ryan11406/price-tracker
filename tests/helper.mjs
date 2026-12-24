@@ -1,0 +1,286 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../helper/src/index.js';
+import { encrypt, unb64u, b64u, realEndpoint } from '../helper/src/push.js';
+import { readProduct, readFeed, publicPage } from '../helper/src/sources.js';
+import { makeEnv, call, shop, rss, online } from './fake.mjs';
+
+const PRO = 'Titleist Pro V1 Golf Balls, 1 dozen';
+const DAY = 86400000;
+const noon = () => { const d = new Date(); d.setUTCHours(20, 17, 0, 0); return d.getTime(); };
+const at = async (time, run) => { const real = Date.now; Date.now = () => time; try { return await run(); } finally { Date.now = real; } };
+
+test('notifications are locked exactly as the published standard shows', async () => {
+  const x = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8';
+  const raw = unb64u(x);
+  const jwk = { kty: 'EC', crv: 'P-256', x: b64u(raw.slice(1, 33)), y: b64u(raw.slice(33)), ext: true };
+  const EC = { name: 'ECDH', namedCurve: 'P-256' };
+  const keys = { publicKey: await crypto.subtle.importKey('jwk', jwk, EC, true, []), privateKey: await crypto.subtle.importKey('jwk', { ...jwk, d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw' }, EC, true, ['deriveBits']) };
+  const got = await encrypt('When I grow up, I want to be a watermelon', { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' }, { keys, salt: unb64u('DGv6ra1nlYgDCS1FRnbzlw') });
+  assert.equal(b64u(got), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+});
+
+test('every door needs the access code, and inside doors stay shut', async () => {
+  const env = makeEnv();
+  for (const [method, path] of [['GET', '/ping'], ['GET', '/state'], ['POST', '/items'], ['POST', '/page'], ['DELETE', '/data'], ['GET', '/data'], ['POST', '/push'], ['POST', '/tick']]) assert.equal((await call(env, path, { method, code: 'nope', body: method === 'POST' ? {} : undefined })).status, 401, path);
+  assert.equal((await call(env, '/tick', { body: {} })).status, 404);
+  assert.equal((await call(env, '/ping')).status, 200);
+  for (let i = 0; i < 25; i++) await call(env, '/ping', { code: 'bad' });
+  assert.equal((await call(env, '/ping', { code: 'bad' })).status, 429);
+  assert.equal((await call(env, '/ping')).status, 200, 'the right code still works');
+  assert.equal((await call(makeEnv({ ACCESS_CODE: 'short' }), '/ping', { code: 'short' })).status, 503);
+});
+
+test('the helper only reads ordinary public pages', () => {
+  for (const bad of ['http://localhost/x', 'https://10.0.0.1/', 'https://a:b@shop.com', 'https://shop.com:8080/', 'ftp://shop.com', 'https://x.workers.dev/', 'javascript:alert(1)', 'nope']) assert.throws(() => publicPage(bad), bad);
+  assert.equal(publicPage('http://shop.com/a').href, 'https://shop.com/a');
+  assert.equal(realEndpoint('https://web.push.apple.com/abc'), true);
+  for (const bad of ['https://evil.com/push.apple.com', 'https://push.apple.com.evil.com/', 'http://web.push.apple.com/']) assert.equal(realEndpoint(bad), false, bad);
+});
+
+test('product pages: tidy data, variants, sold out, and plain tags', () => {
+  const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
+  const two = { '@type': 'Product', name: 'Putter &amp; Cover', offers: [{ price: '199.00', priceCurrency: 'USD', url: '/p?variant=11' }, { price: '249.00', priceCurrency: 'USD', url: '/p?variant=22' }] };
+  assert.equal(readProduct(ld(two)).price, 199);
+  assert.equal(readProduct(ld(two), 'https://s.com/p?variant=22').price, 249);
+  assert.equal(readProduct(ld(two)).title, 'Putter & Cover');
+  assert.deepEqual(readProduct(ld({ '@graph': [{ '@type': 'WebPage' }, { '@type': ['Product'], name: 'A', offers: { '@type': 'AggregateOffer', lowPrice: 20, priceCurrency: 'USD', availability: 'https://schema.org/OutOfStock' } }] })), { title: 'A', price: 20, currency: 'USD', out: true });
+  assert.equal(readProduct('<script type="application/ld+json">{broken</script><meta content="54.99" property="product:price:amount"><meta property="og:title" content="Balls">').price, 54.99);
+  assert.equal(readProduct('<title>Nothing here</title>').price, null);
+});
+
+test('feeds: prices, entities, and links that aren’t web links are skipped', () => {
+  const rows = readFeed(rss(['Scandinavian: Los Angeles – Oslo, Norway. $451 (Basic Economy) / $1,501.50', 'https://f.com/a'], ['Bad', 'javascript:alert(1)']));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].price, 451);
+  assert.equal(rows[0].text, 'About & it');
+});
+
+test('an item: tracked, matched, split from similar ones, and wrong matches stay out', async () => {
+  const env = makeEnv();
+  await online([['google_shopping', shop([PRO.replace(', 1 dozen', ''), 54.99, 'PGA TOUR Superstore'], ['Titleist Pro V1 Golf Balls White', 49.99, 'Dick\'s Sporting Goods'], ['Titleist Pro V1x Golf Balls', 48, 'Golf Galaxy'], ['Used Titleist Pro V1', 19, 'Ball Barn'], ['Case for Titleist Pro V1', 9, 'Junk'], ['Titleist Pro V1 Golf Balls Tour', 5, 'Scam']), ]], async (asked) => {
+    const made = await call(env, '/items', { body: { name: PRO, target: '45' } });
+    assert.equal(made.status, 200);
+    const { data } = await call(env, `/items/${made.data.id}/check`, { body: {} });
+    const [item] = data.items;
+    assert.equal(item.price, 49.99);
+    assert.equal(item.like, 'golf balls');
+    assert.deepEqual(item.offers.map((o) => o.store), ['Dick\'s Sporting Goods', 'PGA TOUR Superstore']);
+    assert.deepEqual(item.similar.map((o) => o.store), ['Golf Galaxy']);
+    assert.equal(item.verdict.good, false);
+    assert.equal(asked.length, 1);
+    assert.equal(data.budget.left, 249);
+    const after = await call(env, `/items/${item.id}/not`, { body: { title: 'Titleist Pro V1 Golf Balls White' } });
+    assert.equal(after.data.items[0].price, 54.99);
+    assert.equal((await call(env, `/items/${item.id}/check`, { body: {} })).data.items[0].price, 54.99);
+    assert.equal((await call(env, `/items/${item.id}`, { method: 'DELETE' })).data.items.length, 0);
+  });
+});
+
+test('a linked item is read from the store for free, even with no search key', async () => {
+  const env = makeEnv({ SERPAPI_KEY: undefined });
+  let price = 200;
+  await online([['shop.example.com', () => `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Bench', offers: { price, priceCurrency: 'USD' } })}</script>`]], async () => {
+    const { data: found } = await call(env, '/page', { body: { url: 'https://www.shop.example.com/bench' } });
+    assert.deepEqual([found.title, found.price, found.store], ['Bench', 200, 'shop.example.com']);
+    const { data } = await call(env, '/items', { body: { name: 'Rep Bench 5200', url: 'https://shop.example.com/bench' } });
+    assert.equal((await call(env, `/items/${data.id}/check`, { body: {} })).data.items[0].price, 200);
+    price = 150;
+    await env.shelf.tick(Date.now() + DAY);
+    assert.equal((await call(env, '/state')).data.items[0].price, 150);
+  });
+  await online([['shop.example.com', () => new Response('no', { status: 403 })]], async () => {
+    assert.match((await call(env, '/page', { body: { url: 'https://shop.example.com/bench' } })).data.error, /doesn’t let the helper/);
+  });
+});
+
+test('three weeks on the schedule: stays in the free allowance, spreads checks, and speaks up once per drop', async () => {
+  const env = makeEnv();
+  let price = 50;
+  const searches = [];
+  const start = noon() + DAY;
+  await online([
+    ['google_shopping', (u) => { searches.push(u.searchParams.get('q')); return shop(['Titleist Pro V1 Golf Balls', price, 'Dick\'s Sporting Goods'], ['Titleist Pro V1 Golf Balls White', price + 5, 'PGA TOUR Superstore'], ['Titleist Pro V1 Golf Balls Yellow', price + 3, 'Walmart']); }],
+    ['google_travel_explore', () => { searches.push('explore'); return { destinations: [{ name: 'Oslo', country: 'Norway', flight_price: 700, start_date: '2027-03-01', end_date: '2027-03-08', number_of_stops: 1, destination_airport: { code: 'OSL' }, link: 'https://www.google.com/travel' }] }; }],
+    ['account.json', () => new Response('no', { status: 500 })],
+    ['dealnews', rss(['Titleist Golf Balls for $20', 'https://www.dealnews.com/a'])], ['theflightdeal', rss(['SAS: Los Angeles – Oslo, Norway. $451. Roundtrip', 'https://www.theflightdeal.com/a'])],
+  ], async () => {
+    await call(env, '/config', { body: { flights: { from: 'lax' } } });
+    const ids = [];
+    for (const name of [PRO, 'Titleist Pro V1 Golf Balls White']) ids.push((await call(env, '/items', { body: { name } })).data.id);
+    const perDay = [];
+    for (let d = 0; d < 21; d++) {
+      if (d === 14) price = 38;
+      const before = searches.length;
+      for (let h = 0; h < 8; h++) await at(start + d * DAY + h * 3 * 3600000, () => env.shelf.tick(Date.now()));
+      perDay.push(searches.length - before);
+    }
+    assert.ok(searches.length <= 21 * 7 + 7, `${searches.length} searches`);
+    assert.ok(Math.max(...perDay) <= 14);
+    assert.ok(searches.includes('explore') && searches.includes('golf balls') && searches.includes('adjustable dumbbells'));
+    const { data } = await at(start + 21 * DAY, () => call(env, '/state'));
+    assert.equal(data.items[0].price, 38);
+    assert.equal(data.alerts.filter((a) => a.kind === 'item' && a.ref === ids[0]).length, 1, 'one alert for one drop');
+    assert.match(data.alerts.find((a) => a.ref === ids[0]).text, /Lowest seen, 24% under usual/);
+    assert.ok(data.rates.length > 3);
+    assert.equal(data.trips.week.rows[0].code, 'OSL');
+  });
+});
+
+test('failed searches step aside, and a used-up allowance stops everything but your links', async () => {
+  const env = makeEnv();
+  await online([['account.json', { total_searches_left: 0, searches_per_month: 250 }]], async (asked) => {
+    await call(env, '/items', { body: { name: PRO } });
+    await env.shelf.tick();
+    assert.equal(asked.filter((a) => a.url.includes('search.json')).length, 0);
+    const res = await call(env, '/trips', { body: {} });
+    assert.equal(res.status, 429);
+  });
+});
+
+test('flights: Google’s usual range counts at once, and home fares go under your own limits', async () => {
+  const env = makeEnv();
+  const soon = new Date(Date.now() + 60 * DAY).toISOString().slice(0, 10);
+  const later = new Date(Date.now() + 67 * DAY).toISOString().slice(0, 10);
+  await online([
+    ['google_flights', { best_flights: [{ price: 420, total_duration: 340, flights: [{ airline: 'Hawaiian' }] }], other_flights: [{ price: 300, total_duration: 500, flights: [{ airline: 'Delta' }, { airline: 'Delta' }] }], price_insights: { price_level: 'low', typical_price_range: [380, 560], price_history: [[Math.floor(Date.now() / 1000) - 86400 * 3, 500]] }, search_metadata: { google_flights_url: 'https://www.google.com/travel/flights?x' } }],
+    ['google_travel_explore', { destinations: [{ name: 'Denver', country: 'United States', flight_price: 90, destination_airport: { code: 'DEN' }, start_date: soon, end_date: later, number_of_stops: 0 }, { name: 'Rome', country: 'Italy', flight_price: 900, destination_airport: { code: 'FCO' } }, { name: 'No fare', country: 'X' }] }],
+  ], async (asked) => {
+    assert.equal((await call(env, '/routes', { body: { from: 'LAX', to: 'LAX', out: soon } })).status, 400);
+    assert.equal((await call(env, '/routes', { body: { from: 'LAX', to: 'HNL', out: '2020-01-01' } })).status, 400);
+    const { data } = await call(env, '/routes', { body: { from: 'lax', to: 'hnl', out: soon, back: later, name: 'Honolulu' } });
+    const [r] = (await call(env, `/routes/${data.id}/check`, { body: {} })).data.routes;
+    assert.deepEqual([r.price, r.stops, r.airline, r.verdict.good, r.verdict.text], [300, 1, 'Delta', true, 'Low. Usually $380 to $560']);
+    assert.equal(r.history.length, 2);
+    await call(env, '/config', { body: { flights: { from: 'LAX', underHome: 100, vibe: 'beaches' } } });
+    const { trips } = (await call(env, '/trips', { body: { length: 'week' } })).data;
+    assert.deepEqual(trips.week.rows.map((t) => [t.code, t.verdict.good]), [['DEN', true], ['FCO', false]]);
+    assert.match(asked.at(-1).url, /interest=%2Fm%2F0b3yr/);
+  });
+});
+
+test('interest areas: a drop this app saw is told apart from a store’s own claim', async () => {
+  const env = makeEnv();
+  let price = 100;
+  await online([['google_shopping', () => shop(['Golf Balls Dozen A', price, 'Walmart'], ['Golf Balls Dozen B', 20, 'Walmart', { extracted_old_price: 40 }], ['Golf Balls Dozen C', 30, 'Walmart', { extracted_old_price: 31 }])]], async () => {
+    await call(env, '/config', { body: { interests: [{ id: 'golf', name: 'Golf', words: ['golf'], finds: ['golf balls dozen'] }] } });
+    await env.shelf.checkArea('golf');
+    price = 70;
+    await env.shelf.checkArea('golf');
+    const { deals, rates } = (await call(env, '/state')).data;
+    assert.deepEqual(deals.map((d) => [d.price, d.was, d.proof]).sort((a, b) => a[0] - b[0]), [[20, 40, 'store'], [70, 100, 'seen']]);
+    assert.equal(rates[0].history.length, 1);
+    const left = (await call(env, '/hide', { body: { id: deals[0].id } })).data.deals;
+    assert.equal(left.length, 1);
+  });
+});
+
+test('alerts reach the phone in the day, wait at night, and forget phones that left', async () => {
+  const env = makeEnv();
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const sub = { endpoint: 'https://web.push.apple.com/one', keys: { p256dh: b64u(await crypto.subtle.exportKey('raw', pair.publicKey)), auth: b64u(crypto.getRandomValues(new Uint8Array(16))) } };
+  let status = 201;
+  await online([['push.apple.com', () => new Response(null, { status })]], async (asked) => {
+    assert.equal((await call(env, '/push', { body: { endpoint: 'https://evil.com/x', keys: sub.keys } })).status, 400);
+    assert.equal((await call(env, '/push', { body: sub })).status, 200);
+    assert.match(asked[0].init.headers.Authorization, /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]+$/);
+    await env.shelf.tell({ kind: 'item', ref: 'a', title: 'x', text: 'y' }, true);
+    const night = Date.UTC(2026, 11, 24, 11); // 3 am in Los Angeles
+    await env.shelf.flush(night);
+    assert.equal(asked.length, 1);
+    status = 410;
+    await env.shelf.flush(night + 8 * 3600000);
+    assert.equal(asked.length, 2);
+    assert.equal(env.map.get('subs').length, 0);
+  });
+});
+
+test('backup goes round, keeps keys out, and refuses junk', async () => {
+  const env = makeEnv();
+  await call(env, '/push');
+  await call(env, '/items', { body: { name: PRO, target: 40 } });
+  const { data: box } = await call(env, '/data');
+  assert.ok(!JSON.stringify(box).includes('"d":'), 'no notification key');
+  const other = makeEnv();
+  assert.equal((await call(other, '/data', { body: box })).data.items[0].target, 40);
+  for (const bad of [{}, { app: 'haggle', v: 1, data: [] }, { app: 'haggle', v: 1, data: [['item:x', { id: 'x', name: 'a', offers: [], url: 'javascript:alert(1)' }]] }]) assert.equal((await call(other, '/data', { body: bad })).status, 400);
+  assert.equal((await call(other, '/data', { method: 'DELETE' })).status, 200);
+  assert.equal((await call(other, '/state')).data.items.length, 0);
+});
+
+test('the schedule calls the same shelf', async () => {
+  const env = makeEnv({ SERPAPI_KEY: undefined });
+  const waits = [];
+  await online([], async () => { await worker.scheduled({}, env, { waitUntil: (p) => waits.push(p) }); await Promise.all(waits); });
+  assert.ok(env.map.get('ticked'));
+  assert.equal(Object.values(env.map.get('feeds'))[0].note, 'Turned away (404)');
+});
+
+test('unknown stores never set a price or an alert until you trust them', async () => {
+  const env = makeEnv();
+  await online([['google_shopping', shop(['Titleist Pro V1 Golf Balls', 50, 'Golf Galaxy'], ['Titleist Pro V1 Golf Balls White', 31, 'Mega Bargain Hub'], ['Titleist Pro V1 Golf Balls Dozen', 35, 'Walmart - QuickShip'])]], async () => {
+    const { data: made } = await call(env, '/items', { body: { name: PRO, target: 40 } });
+    let [i] = (await call(env, `/items/${made.id}/check`, { body: {} })).data.items;
+    assert.deepEqual([i.price, i.verdict.good, i.unsure.map((o) => o.store)], [50, false, ['Mega Bargain Hub', 'Walmart - QuickShip']]);
+    [i] = (await call(env, '/stores', { body: { trust: 'Mega Bargain Hub' } })).data.items;
+    assert.deepEqual([i.price, i.unsure.length], [31, 1]);
+    [i] = (await call(env, '/stores', { body: { forget: 'mega bargain hub' } })).data.items;
+    assert.equal(i.price, 50);
+    [i] = (await call(env, '/stores', { body: { strict: false } })).data.items;
+    assert.equal(i.price, 31);
+  });
+});
+
+test('deal posts: members’ posts need a trusted seller, and each extra site is read only when asked for', async () => {
+  const env = makeEnv();
+  const gun = (title, store) => `<item><title>${title}</title><link>https://gun.deals/${store.length}</link><pubDate>${new Date().toUTCString()}</pubDate><description>&lt;p&gt;Price: $9&lt;/p&gt;&lt;p&gt;Store: &lt;a href="/content/x"&gt;${store}&lt;/a&gt;&lt;/p&gt;</description></item>`;
+  await online([['gun.deals', `<rss>${gun('Range bag - $30', 'Brownells')}${gun('Optic - $20', 'Totally Legit Optics')}</rss>`], ['dealnews', rss(['Range bag at eBay for $5', 'https://www.dealnews.com/a'])]], async (asked) => {
+    await call(env, '/feeds', { body: {} });
+    assert.ok(!asked.some((a) => a.url.includes('gun.deals')));
+    await call(env, '/config', { body: { interests: [{ id: 'range', name: 'Range', words: ['range bag'], finds: [], extra: 'gd' }] } });
+    const { data } = await call(env, '/feeds', { body: {} });
+    assert.deepEqual(data.deals.map((d) => [d.price, d.seller, d.areas[0]]), [[30, 'Brownells', 'range']]);
+    assert.equal(data.dropped, 2);
+  });
+});
+
+test('learning: what you tap rises, what you hide sinks, and it can be cleared or switched off', async () => {
+  const env = makeEnv();
+  const post = (t, n) => [t, `https://www.dealnews.com/${n}`, new Date(Date.now() - n * 60000).toUTCString()];
+  await online([['dealnews', rss(post('Olight flashlight for $40', 9), post('Bath towels for $9', 1), post('Golf umbrella for $20', 2), post('Coffee maker for $30', 3), post('Fenix flashlight with holster for $60', 10))]], async () => {
+    let { data } = await call(env, '/feeds', { body: {} });
+    const names = (d) => d.deals.map((x) => x.title.split(' ')[0]);
+    assert.ok(names(data).indexOf('Golf') < names(data).indexOf('Fenix'));
+    for (let i = 0; i < 3; i++) await call(env, '/act', { body: { what: 'go', title: 'Streamlight flashlight', areas: [] } });
+    await call(env, '/act', { body: { what: 'hide', title: 'Coffee maker', areas: ['food'] } });
+    ({ data } = await call(env, '/state'));
+    assert.ok(names(data).indexOf('Fenix') < names(data).indexOf('Coffee'));
+    const fenix = data.deals.find((d) => d.title.startsWith('Fenix'));
+    assert.deepEqual([fenix.like, fenix.areas.length, fenix.why], [true, 0, ['flashlight']]);
+    assert.equal(data.deals.find((d) => d.title.startsWith('Bath')).like, false);
+    assert.ok(data.taste.more.includes('flashlight') && data.taste.less.includes('maker'));
+    assert.ok(!(await call(env, '/taste', { body: { forget: 'flashlight' } })).data.taste.more.includes('flashlight'));
+    assert.equal((await call(env, '/act', { body: { what: 'toString', title: 'x' } })).status, 400);
+    await call(env, '/taste', { method: 'DELETE' });
+    await call(env, '/config', { body: { learn: false } });
+    await call(env, '/act', { body: { what: 'track', title: 'Streamlight flashlight' } });
+    assert.deepEqual((await call(env, '/state')).data.taste, { more: [], less: [] });
+  });
+});
+
+test('several home airports go in one search, and a settings-only file leaves your items alone', async () => {
+  const env = makeEnv();
+  await online([['google_travel_explore', { destinations: [{ name: 'Denver', country: 'United States', flight_price: 90, destination_airport: { code: 'DEN' } }] }]], async (asked) => {
+    const { data } = await call(env, '/config', { body: { flights: { from: 'jfk, lga EWR xx' } } });
+    assert.equal(data.config.flights.from, 'JFK,LGA,EWR');
+    await call(env, '/trips', { body: {} });
+    assert.match(asked[0].url, /departure_id=JFK%2CLGA%2CEWR/);
+    assert.equal((await call(env, '/routes', { body: { from: 'JFK,LGA', to: 'LGA', out: '2099-01-01' } })).status, 400);
+    await call(env, '/items', { body: { name: PRO } });
+    const { data: after } = await call(env, '/data', { body: { app: 'haggle', v: 1, data: [['config', { interests: [{ name: 'Pens', words: ['pen'], level: 1 }] }]] } });
+    assert.deepEqual([after.items.length, after.config.interests[0].level], [1, 1]);
+    const { data: box } = await call(env, '/data');
+    assert.ok(box.data.some(([k]) => k === 'fare:JFK,LGA,EWR:week:DEN'));
+    assert.equal((await call(makeEnv(), '/data', { body: box })).data.items.length, 1);
+  });
+});

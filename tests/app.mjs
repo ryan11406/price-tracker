@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { sampleState } from '../demo.js';
+import { stepPath } from '../chart.js';
+import { START } from '../helper/src/shelf.js';
+import { makeEnv, call, online, shop } from './fake.mjs';
+
+const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+
+test('every app file is kept for offline use', () => {
+  const listed = [...read('sw.js').match(/FILES = \[(.*?)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const here = readdirSync(new URL('..', import.meta.url)).filter((f) => /\.(js|css|html|webmanifest|png)$/.test(f) && f !== 'sw.js');
+  assert.deepEqual(here.filter((f) => !listed.includes(f)), []);
+  assert.deepEqual(listed.filter((f) => f !== './' && !here.includes(f)), []);
+});
+
+test('the sample has the same shape as the helper’s real answer', async () => {
+  const env = makeEnv();
+  const soon = new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10);
+  const real = await online([
+    ['google_shopping', shop(['Tour golf balls', 40, 'Walmart'])], ['google_flights', { best_flights: [{ price: 300, flights: [{ airline: 'A' }] }] }],
+    ['google_travel_explore', { destinations: [{ name: 'Rome', country: 'Italy', flight_price: 400, destination_airport: { code: 'FCO' } }] }],
+  ], async () => {
+    await call(env, '/config', { body: { flights: { from: 'LAX' } } });
+    const a = await call(env, '/items', { body: { name: 'Tour golf balls' } });
+    await call(env, `/items/${a.data.id}/check`, { body: {} });
+    const r = await call(env, '/routes', { body: { from: 'LAX', to: 'HNL', out: soon } });
+    await call(env, `/routes/${r.data.id}/check`, { body: {} });
+    return (await call(env, '/trips', { body: { length: 'week' } })).data;
+  });
+  const fake = sampleState();
+  const missing = (a, b) => Object.keys(b).filter((k) => !(k in a));
+  assert.deepEqual(missing(real, fake), []);
+  assert.deepEqual(missing(fake, real), []);
+  assert.deepEqual(missing(real.items[0], fake.items[0]), []);
+  assert.deepEqual(missing(real.routes[0], fake.routes[0]), []);
+  assert.deepEqual(missing(real.trips.week.rows[0], fake.trips.week.rows[0]), []);
+  assert.deepEqual(missing(real.config, fake.config).concat(missing(fake.config, START)), []);
+});
+
+test('the chart steps instead of sloping between checks', () => {
+  assert.equal(stepPath([['a', 1], ['b', 2]], (d) => (d === 'a' ? 0 : 10), (p) => p), 'M0.0 1.0H10.0V2.0');
+});
+
+test('no keys or personal details in the repo, and the page allows only your helper', () => {
+  assert.match(read('index.html'), /connect-src 'self' https:\/\/\*\.workers\.dev;/);
+  for (const f of ['app.js', 'demo.js', 'settings.js', 'helper/wrangler.jsonc', 'helper/src/shelf.js']) assert.doesNotMatch(read(f), /AIza|[a-f0-9]{40,}/);
+});
+
+test('the chart’s good zone agrees with the yellow label', async () => {
+  globalThis.document ??= {};
+  const { goodUnder } = await import('../screens.js');
+  const verdict = { usual: 340, seen: 9 };
+  assert.equal(goodUnder({ verdict, range: [280, 450] }, 4), 280);
+  assert.equal(goodUnder({ verdict }, 4), 306);
+  assert.equal(goodUnder({ verdict: { usual: 340, seen: 2 } }, 4), null);
+  assert.equal(goodUnder({ verdict: { usual: 340, seen: 2 }, target: 200 }, 4), 200);
+});

@@ -1,1 +1,21 @@
-# price-tracker
+# Haggle
+
+A personal price tracker: a Home Screen web app (this folder, on GitHub Pages) and a small private helper (`helper/`, a Cloudflare Worker) that checks prices every three hours while the app is closed.
+
+- **Deals:** public deal posts matched to your interests, plus going rates, well-reviewed picks and real drops from store searches. It learns from what you open, track and hide.
+- **Items:** paste a link or type a name. It follows that exact item across stores and lists similar options.
+- **Flights:** cheapest places to go from your airport, flights you follow, and posted fare deals.
+
+Only trusted stores count by default: well-known retailers and brands' own stores (`helper/src/trust.js`), plus any you add. Marketplace sellers never set a price.
+
+A label turns yellow only when a price is at your target or really low against prices this app (or, for flights, Google) has seen. A store's own "was" price never counts.
+
+- Setup: [SETUP.md](SETUP.md)
+- Tests: `npm test`
+- After changing any app file, raise the number in `sw.js`, or phones keep the old copy.
+- No keys or personal details belong in this repo. Keys live only in Cloudflare's encrypted secrets, and what you track lives only in your helper.
+
+App files: `app.js` start-up and helper calls, `screens.js` Deals, Items and Flights, `settings.js`, `ui.js` shared pieces, `chart.js`, `demo.js` sample data.
+Helper files: `shelf.js` storage, schedule and alerts, `match.js` what counts as the same item and a good price, `trust.js` which stores count, `sources.js` where prices come from, `push.js` notifications.
+
+Prices: Google Shopping, Google Flights and Google Travel through [SerpApi](https://serpapi.com), stores' own product pages, and the public feeds of [DealNews](https://www.dealnews.com/rss/), [9to5Toys](https://9to5toys.com) and [The Flight Deal](https://www.theflightdeal.com). gun.deals and [Dappered](https://dappered.com) are read only if an interest asks for them. Stores that turn away automated readers are left alone.

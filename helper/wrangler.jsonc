@@ -1,0 +1,14 @@
+{
+  "name": "price-helper",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Request logs are off so nothing about what you shop for is recorded.
+  "observability": { "enabled": false },
+  "vars": { "APP_ORIGIN": "https://ryan11406.github.io", "APP_URL": "https://ryan11406.github.io/price-tracker/" },
+  // Every three hours, a little after the hour.
+  "triggers": { "crons": ["17 */3 * * *"] },
+  "durable_objects": { "bindings": [{ "name": "SHELF", "class_name": "Shelf" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Shelf"] }]
+}

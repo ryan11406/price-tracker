@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { compare, tokens, packOf, rivalWords, judge, note, believable, areasFor } from '../helper/src/match.js';
+import { START } from '../helper/src/shelf.js';
+import { trust } from '../helper/src/trust.js';
+import { titlePrice } from '../helper/src/sources.js';
+
+test('the exact item, other versions, accessories and used ones are told apart', () => {
+  const cases = [
+    ['Titleist Pro V1 Golf Balls, 1 dozen', 'Titleist 2025 Pro V1 Golf Balls - White', 'same'],
+    ['Titleist Pro V1 Golf Balls, 1 dozen', 'Titleist ProV1 Golf Balls 12 Pack', 'same'],
+    ['Titleist Pro V1 Golf Balls, 1 dozen', 'Titleist Pro V1x Golf Balls', 'similar'],
+    ['Titleist Pro V1 Golf Balls, 1 dozen', 'Titleist Pro V1 Golf Balls 3 Dozen', 'similar'],
+    ['Titleist Pro V1 Golf Balls, 1 dozen', 'Titleist Pro V1 Golf Balls (Used, Mint) 12 Pack', null],
+    ['Sony WH-1000XM5 Headphones', 'Sony WH1000XM5 Wireless Noise Canceling Headphones', 'same'],
+    ['Sony WH-1000XM5 Headphones', 'Sony WH-1000XM4 Headphones', 'similar'],
+    ['Sony WH-1000XM5 Headphones', 'Hard Case for Sony WH-1000XM5 Headphones', null],
+    ['Sony WH-1000XM5 Headphones', 'Replacement Earpads compatible with Sony WH-1000XM5', null],
+    ['Optimum Nutrition Gold Standard Whey 5 lb', 'Optimum Nutrition Gold Standard 100% Whey Protein, 5 Pounds', 'same'],
+    ['Optimum Nutrition Gold Standard Whey 5 lb', 'Optimum Nutrition Gold Standard 100% Whey 2 lb', 'similar'],
+    ['Optimum Nutrition Gold Standard Whey 5 lb', 'Optimum Nutrition Gold Standard Whey 15lb', 'similar'],
+    ['Apple AirPods Pro 3', 'Apple AirPods 3', 'similar'],
+    ['Apple AirPods 4', 'Apple AirPods Pro 4', 'similar'],
+    ['Bowflex SelectTech 552 Adjustable Dumbbells', 'BowFlex SelectTech 552 Dumbbell (Pair)', 'same'],
+    ['Bowflex SelectTech 552 Adjustable Dumbbells', 'Core Home Fitness Adjustable Dumbbells', 'similar'],
+    ['Bowflex SelectTech 552 Adjustable Dumbbells', 'Garden Hose 50 ft', null],
+  ];
+  for (const [name, title, want] of cases) assert.equal(compare(name, title), want, `${name} / ${title}`);
+  assert.equal(compare('Titleist Pro V1 used', 'Titleist Pro V1 Used', {}), 'same');
+});
+
+test('packs, units and rival searches read sensibly', () => {
+  assert.equal(packOf('3 dozen'), 36);
+  assert.equal(packOf('Dozen'), 12);
+  assert.equal(packOf('Pack of 6'), 6);
+  assert.deepEqual(tokens('5-lb Whey, 24 inch'), ['5lb', 'whey', '24in']);
+  assert.equal(rivalWords('Titleist Pro V1 Golf Balls, 1 dozen'), 'golf balls');
+  assert.equal(rivalWords('Bowflex SelectTech 552 Adjustable Dumbbells'), 'selecttech adjustable dumbbells');
+});
+
+const days = (list) => list.map((p, i) => [`2026-12-${String(i + 1).padStart(2, '0')}`, p]);
+test('a price is only called good against prices really seen', () => {
+  assert.equal(judge(days([50, 50]), 20, null, '2026-12-20').good, false, 'too little history');
+  assert.equal(judge(days([50, 50]), 20, 25, '2026-12-20').why, 'target', 'a target works at once');
+  assert.deepEqual([judge(days([50, 52, 50, 48]), 40, null, '2026-12-20')].map((v) => [v.good, v.why, v.off])[0], [true, 'low', 20]);
+  assert.equal(judge(days([50, 40, 50, 50, 50]), 43, null, '2026-12-20').why, 'under');
+  assert.equal(judge(days([50, 50, 50, 50]), 50, null, '2026-12-20').text, 'About the usual price');
+  assert.equal(judge(days([50, 50, 50, 50]), 60, null, '2026-12-20').text, '20% over usual');
+  // Today's own reading must not count as history, or nothing would ever be a new low.
+  assert.equal(judge([...days([50, 50, 50, 50]), ['2026-12-20', 40]], 40, null, '2026-12-20').good, true);
+});
+
+test('one price is kept per day, the lowest', () => {
+  assert.deepEqual(note(note([], '2026-12-02', 9), '2026-12-02', 11), [['2026-12-02', 9]]);
+  assert.deepEqual(note([['2026-12-02', 9]], '2026-12-01', 5).map(([d]) => d), ['2026-12-01', '2026-12-02']);
+});
+
+test('suspiciously cheap listings are dropped, but never the store you linked', () => {
+  const o = [10, 50, 52, 55].map((price) => ({ price }));
+  assert.equal(believable(o).length, 3);
+  assert.equal(believable([{ price: 10, own: true }, ...o.slice(1)]).length, 4);
+});
+
+test('deals land in the right interests, on whole words only', () => {
+  const area = (t) => areasFor(t, START.interests).join();
+  assert.equal(area('Callaway Supersoft Golf Balls for $20'), 'golf');
+  assert.equal(area('CAP Barbell 150-lb. Dumbbell Set'), 'gym');
+  assert.equal(area('Dumbbells from $15 + free shipping'), 'gym');
+  assert.equal(area('Anker 10K USB-C power bank'), 'tech');
+  assert.equal(area('Coffeehouse wall art'), '');
+});
+
+test('store trust: known names in any spelling, marketplace sellers out, your own additions in', () => {
+  for (const ok of ['DICK\'S Sporting Goods', 'dickssportinggoods.com', 'The Home Depot', 'homedepot.com', 'Lowe\'s', 'Amazon.com', 'B&H Photo-Video-Audio', 'BladeHQ', 'Best Buy', 'J.Crew', 'Sportsmans Outdoor SS', 'Long Island Watch']) assert.equal(trust(ok), 'ok', ok);
+  for (const no of ['Walmart - SuperDealz LLC', 'Amazon.com - xyz123', 'eBay', 'eBay - golfguy', 'Etsy', 'Temu', 'AliExpress.com']) assert.equal(trust(no), 'market', no);
+  for (const no of ['BestBuyOutletSale', 'homedepot-clearance.shop', 'Titleist Outlet 90 Off', '', null]) assert.equal(trust(no), 'unknown', String(no));
+  assert.equal(trust('Joe\'s Knives', ['joes knives']), 'ok');
+});
+
+test('prices are read from headline-style titles', () => {
+  const cases = [['Yozma launches electric dirt bike with exclusive $395 savings at $1,804', 1804, null], ['UGREEN 45W travel adapter returns to $28 (Reg. $40)', 28, 40], ['Anker S5000 power station to exclusive $2,660 ($940 off), more from $530', 2660, null], ['Save $40 on a drill', null, null], ['Most affordable M5 MacBook Air at $999 Black Friday price', 999, null], ['SAR9 Compact 4.1" 9mm Pistol - $279.99', 279.99, null], ['Oslo, Norway. $451 (Basic Economy) / $561', 451, null], ['Callaway Golf Balls for $20', 20, null], ['Firm lands $7.6 million deal', null, null]];
+  for (const [t, price, was] of cases) assert.deepEqual(titlePrice(t), { price, was }, t);
+});
+
+test('leave-out words keep the wrong things away', () => {
+  const style = [{ id: 'style', words: ['oxford shirt', 'mens'], skip: ['women\'s', 'kids'] }];
+  assert.deepEqual(areasFor('Men\'s Oxford Shirts from $25', style), ['style']);
+  assert.deepEqual(areasFor('Women\'s Oxford Shirt $25', style), []);
+});

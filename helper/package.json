@@ -1,0 +1,6 @@
+{
+  "name": "price-helper",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "wrangler": "^4" }
+}

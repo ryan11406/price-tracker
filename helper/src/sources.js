@@ -1,0 +1,196 @@
+// Everywhere prices come from: SerpApi (Google Shopping, Google Flights, Travel Explore), store pages, and public deal feeds.
+export class Problem extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+const AGENT = 'PersonalPriceTracker/1.0 (https://github.com/ryan11406/price-tracker)';
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', hellip: '…' };
+export const plainText = (text) => String(text ?? '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]*>/g, ' ').replace(/&(#x?[0-9a-f]+|\w+);/gi, (all, code) => {
+  if (code[0] !== '#') return ENTITIES[code.toLowerCase()] ?? all;
+  const n = /^#x/i.test(code) ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+  return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' ';
+}).replace(/\s+/g, ' ').trim();
+const money = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/[^\d.]/g, '')); return n > 0 && n < 1e6 ? Math.round(n * 100) / 100 : null; };
+export const webLink = (v) => { try { const u = new URL(v); return ['https:', 'http:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
+
+// ---- SerpApi ----
+async function serp(env, params) {
+  if (!env.SERPAPI_KEY) throw new Problem(503, 'Add the SERPAPI_KEY secret in Cloudflare to search stores and flights.');
+  const res = await fetch(`https://serpapi.com/search.json?${new URLSearchParams({ gl: 'us', hl: 'en', ...params, api_key: env.SERPAPI_KEY })}`, { signal: AbortSignal.timeout(60000) }).catch(() => null);
+  if (!res) throw new Problem(504, 'The price search took too long. Try again.');
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) throw new Problem(502, 'SerpApi didn’t accept the key. Check SERPAPI_KEY in Cloudflare.');
+  if (res.status === 429) throw new Problem(429, 'This month’s free searches are used up, or too many ran this hour.');
+  // An empty search comes back as an "error" too.
+  if (data.error && !/any results/i.test(data.error)) throw new Problem(502, 'The price search failed. Try again later.');
+  if (!res.ok && !data.error) throw new Problem(502, `The price search failed (${res.status}).`);
+  return data;
+}
+
+// Your real allowance. Asking doesn't use a search.
+export async function account(env) {
+  const res = await fetch(`https://serpapi.com/account.json?api_key=${encodeURIComponent(env.SERPAPI_KEY)}`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+  const data = res?.ok ? await res.json().catch(() => null) : null;
+  const left = Number(data?.total_searches_left ?? data?.plan_searches_left);
+  return Number.isFinite(left) ? { left, limit: Number(data.searches_per_month) || 250 } : null;
+}
+
+export async function shopping(env, q) {
+  const data = await serp(env, { engine: 'google_shopping', q });
+  const rows = [...(data.shopping_results || []), ...(data.categorized_shopping_results || []).flatMap((c) => c.shopping_results || [])];
+  const seen = new Set();
+  return rows.map((r) => ({
+    id: String(r.product_id || `${r.source}|${r.title}`), title: plainText(r.title).slice(0, 200), price: money(r.extracted_price ?? r.price), was: money(r.extracted_old_price ?? r.old_price),
+    store: plainText(r.source).slice(0, 60), link: webLink(r.link) || webLink(r.product_link), rating: Number(r.rating) || null, reviews: Number(r.reviews) || 0, used: !!r.second_hand_condition,
+  })).filter((r) => { const key = `${r.id}|${r.store}`; if (!r.title || !r.price || !r.link || seen.has(key)) return false; seen.add(key); return true; });
+}
+
+export const LENGTHS = { weekend: 1, week: 2, two: 3 };
+export const VIBES = { any: '', beaches: '/m/0b3yr', outdoors: '/g/11bc58l13w', skiing: '/m/071k0', history: '/m/03g3w', museums: '/m/09cmq' };
+export async function explore(env, { from, length, vibe, nonstop }) {
+  const data = await serp(env, { engine: 'google_travel_explore', departure_id: from, currency: 'USD', travel_duration: LENGTHS[length], ...(VIBES[vibe] ? { interest: VIBES[vibe] } : {}), ...(nonstop ? { stops: 1 } : {}) });
+  return (data.destinations || []).map((d) => ({
+    code: d.destination_airport?.code || null, name: plainText(d.name).slice(0, 60), country: plainText(d.country).slice(0, 60), price: money(d.flight_price),
+    out: d.start_date || null, back: d.end_date || null, stops: Number.isFinite(d.number_of_stops) ? d.number_of_stops : null, minutes: Number(d.flight_duration) || null, airline: plainText(d.airline).slice(0, 40), link: webLink(d.link),
+  })).filter((d) => d.code && d.name && d.price);
+}
+
+export async function flights(env, { from, to, out, back, nonstop }) {
+  const data = await serp(env, { engine: 'google_flights', departure_id: from, arrival_id: to, outbound_date: out, ...(back ? { return_date: back, type: 1 } : { type: 2 }), currency: 'USD', ...(nonstop ? { stops: 1 } : {}) });
+  const all = [...(data.best_flights || []), ...(data.other_flights || [])].map((f) => ({ price: money(f.price), airline: plainText(f.flights?.[0]?.airline).slice(0, 40), leaves: plainText(f.flights?.[0]?.departure_airport?.id).slice(0, 3) || null, stops: (f.flights?.length || 1) - 1, minutes: Number(f.total_duration) || null })).filter((f) => f.price);
+  const best = all.sort((a, b) => a.price - b.price)[0];
+  const i = data.price_insights || {};
+  if (!best) return null;
+  const range = Array.isArray(i.typical_price_range) && i.typical_price_range.length === 2 ? i.typical_price_range.map(money) : null;
+  return {
+    ...best, level: ['low', 'typical', 'high'].includes(i.price_level) ? i.price_level : null, range,
+    history: (i.price_history || []).filter((p) => p?.[0] && money(p[1])).map(([at, p]) => [new Date(at * 1000).toISOString().slice(0, 10), money(p)]),
+    link: webLink(data.search_metadata?.google_flights_url) || 'https://www.google.com/travel/flights',
+  };
+}
+
+// ---- A store's own page ----
+export function publicPage(link) {
+  let url;
+  try { url = new URL(String(link).trim()); } catch { throw new Problem(400, 'That link doesn’t look right.'); }
+  if (url.protocol === 'http:') url.protocol = 'https:';
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || !/\.[a-z][a-z-]+$/i.test(url.hostname) || /\.(local|internal|localhost|workers\.dev)$/i.test(url.hostname)) throw new Problem(400, 'Use an ordinary https link to a product page.');
+  return url;
+}
+
+const typeIs = (node, ...names) => [node?.['@type']].flat().some((t) => names.includes(t));
+function products(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 6) return [];
+  if (Array.isArray(node)) return node.flatMap((n) => products(n, depth + 1));
+  if (typeIs(node, 'Product', 'ProductGroup', 'IndividualProduct')) return [node];
+  return products([node['@graph'], node.mainEntity, node.mainEntityOfPage].filter(Boolean), depth + 1);
+}
+
+// Stores publish a tidy copy of the price for search engines. This reads that, and nothing hidden.
+export function readProduct(html, link = '') {
+  const variant = /[?&]variant=(\d+)/.exec(link)?.[1];
+  for (let at = 0; (at = html.indexOf('application/ld+json', at)) >= 0;) {
+    const start = html.indexOf('>', at) + 1;
+    const end = html.indexOf('</script', start);
+    if (!start || end < 0) break;
+    at = end;
+    let found = [];
+    try { found = products(JSON.parse(html.slice(start, end))); } catch { continue; }
+    for (const p of found) {
+      const offers = [p.offers, ...[p.hasVariant].flat().map((v) => v?.offers)].flat(3).filter(Boolean).flatMap((o) => (o.offers ? [o.offers].flat() : [o]))
+        .map((o) => ({ price: money(o.price ?? o.lowPrice ?? [o.priceSpecification].flat()[0]?.price), currency: o.priceCurrency || [o.priceSpecification].flat()[0]?.priceCurrency || 'USD', out: /OutOfStock|SoldOut|Discontinued/i.test(o.availability || ''), url: String(o.url || o['@id'] || '') })).filter((o) => o.price);
+      if (!offers.length) continue;
+      const mine = (variant && offers.filter((o) => o.url.includes(variant))) || [];
+      const pick = (mine.length ? mine : offers).sort((a, b) => a.out - b.out || a.price - b.price)[0];
+      return { title: plainText(p.name).slice(0, 200), price: pick.price, currency: pick.currency, out: pick.out };
+    }
+  }
+  const head = html.slice(0, 400000);
+  const meta = (name) => {
+    const tag = new RegExp(`<meta[^>]*(?:property|name|itemprop)=["']${name}["'][^>]*>`, 'i').exec(head)?.[0];
+    return tag ? plainText(/content=["']([^"']*)/i.exec(tag)?.[1]) : '';
+  };
+  const title = meta('og:title') || plainText(/<title[^>]*>([^<]*)/i.exec(head)?.[1]);
+  const price = money(meta('product:price:amount') || meta('og:price:amount') || meta('price'));
+  return { title: title.slice(0, 200), price, currency: meta('product:price:currency') || meta('og:price:currency') || 'USD', out: /out/i.test(meta('product:availability') || meta('og:availability')) };
+}
+
+export async function page(link) {
+  let url = publicPage(link);
+  let res;
+  for (let hop = 0; hop < 4; hop++) {
+    try { res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { Accept: 'text/html', 'User-Agent': AGENT } }); } catch { throw new Problem(502, 'Couldn’t reach that store.'); }
+    const next = res.status >= 300 && res.status < 400 && res.headers.get('Location');
+    if (!next) break;
+    url = publicPage(new URL(next, url).href);
+  }
+  // Stores may turn away automated readers. That is their choice, so there is no way around it here.
+  if (!res.ok) throw new Problem(502, 'This store doesn’t let the helper read its pages.');
+  if (!/html/i.test(res.headers.get('Content-Type') || '')) throw new Problem(400, 'That link isn’t a product page.');
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let html = '';
+  for (let size = 0; size < 2_500_000;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    html += decoder.decode(value, { stream: true });
+  }
+  reader.cancel().catch(() => {});
+  const got = readProduct(html, url.href);
+  if (got.price && got.currency !== 'USD') throw new Problem(422, `That page is priced in ${String(got.currency).slice(0, 5)}, not dollars.`);
+  return { ...got, store: url.hostname.replace(/^(www|shop|store)\./, ''), link: url.href };
+}
+
+// ---- Public deal feeds, which these sites publish for readers like this one ----
+// "$395 savings at $1,804 (Reg. $2,199)" costs $1,804, and used to cost $2,199.
+export function titlePrice(title) {
+  const all = [...title.matchAll(/\$\s?(\d[\d,]*(?:\.\d+)?)/g)].map((m) => ({ n: money(m[1]), before: title.slice(0, m.index).toLowerCase(), after: title.slice(m.index + m[0].length).toLowerCase() }));
+  const was = all.find((p) => /(?:reg\.?|was|orig\.?|originally|list|msrp)\s*:?\s*$/.test(p.before));
+  const real = all.filter((p) => p !== was && !/^\s*(?:million|billion|[km]\b|off|savings?|discount|value|gift|credit|less|cash ?back|rebate)\b/.test(p.after) && !/(?:save|saves|saving|worth|up to|extra|over)\s*$/.test(p.before));
+  const pick = real[0];
+  return { price: pick?.n ?? null, was: was?.n > pick?.n ? was.n : null };
+}
+
+export const DEAL_FEEDS = [
+  { id: 'dn-new', name: 'DealNews, newest', link: 'https://www.dealnews.com/?rss=1&sort=time' },
+  { id: 'dn-hot', name: 'DealNews, most popular', link: 'https://www.dealnews.com/?rss=1&sort=hotness' },
+  { id: 'dn-pick', name: 'DealNews, editors’ picks', link: 'https://www.dealnews.com/f1682/Staff-Pick/?rss=1' },
+  { id: 'toys', name: '9to5Toys', link: 'https://9to5toys.com/feed/' },
+];
+// Read only when one of your interests asks for it. Everything in it belongs to that interest.
+export const EXTRA_FEEDS = {
+  gd: { id: 'gd', name: 'gun.deals', link: 'https://gun.deals/rss.xml', named: true },
+  dp: { id: 'dp', name: 'Dappered', link: 'https://dappered.com/feed/', only: /sale|deal|steal/i },
+};
+export const sourceName = (id) => (id === 'toys' ? '9to5Toys' : EXTRA_FEEDS[id]?.name || 'DealNews');
+const LA = ['LAX', 'BUR', 'SNA', 'ONT', 'LGB'];
+export const fareFeed = (from) => (from.split(',').some((code) => LA.includes(code))
+  ? { id: 'fd', name: 'The Flight Deal, Los Angeles', link: 'https://www.theflightdeal.com/category/flight-deals/lax/feed/', local: true }
+  : { id: 'fd', name: 'The Flight Deal', link: 'https://www.theflightdeal.com/feed/' });
+
+export function readFeed(xml) {
+  const out = [];
+  for (const m of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/g)) {
+    const tag = (name) => plainText(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`).exec(m[1])?.[1]);
+    const title = tag('title').slice(0, 220);
+    const link = webLink(tag('link'));
+    if (!title || !link) continue;
+    const at = Date.parse(tag('pubDate'));
+    // Some feeds name the seller, as "Store: Brownells".
+    const seller = plainText(/Store:\s*(?:<[^>]*>\s*)*([^<]{2,60})/.exec(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>'))?.[1]) || null;
+    const topics = [...m[1].matchAll(/<category\b[^>]*>([\s\S]*?)<\/category>/g)].map((c) => plainText(c[1])).join(', ').slice(0, 300);
+    out.push({ title, link, at: Number.isNaN(at) ? null : at, ...titlePrice(title), text: tag('description').slice(0, 240), seller, topics });
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+
+export async function feed({ link, only }) {
+  const res = await fetch(link, { signal: AbortSignal.timeout(15000), headers: { Accept: 'application/rss+xml, application/xml, text/xml', 'User-Agent': AGENT } }).catch(() => null);
+  if (!res) throw new Problem(502, 'No answer');
+  if (!res.ok) throw new Problem(502, `Turned away (${res.status})`);
+  const rows = readFeed(await res.text()).filter((r) => !only || only.test(r.topics) || only.test(r.title));
+  if (!rows.length) throw new Problem(502, 'Nothing readable in it');
+  return rows;
+}
