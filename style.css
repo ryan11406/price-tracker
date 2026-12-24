@@ -1,9 +1,9 @@
-/* A store shelf: cool steel behind plain price labels. A label turns yellow only when the price is really good,
-   so yellow is never used for anything else. Prices are set heavy and narrow, the way a shelf label prints them. */
-:root { color-scheme:light dark; --shelf:#dde2e5; --label:#fff; --well:#eef1f3; --ink:#15181b; --soft:#525b63; --line:#cbd2d6; --good:#ffd60a; --on-good:#15181b; --zone:#fff0a3; --act:#15181b; --on-act:#fff; --bad:#b3261e; --bar-bg:rgb(233 237 239 / .95);
+/* A store shelf: cool steel behind plain price labels, set heavy and narrow the way a shelf label prints them.
+   Everything is steel and ink. Green is kept for one thing, a price that's really good, and always comes with a down marker. */
+:root { color-scheme:light dark; --shelf:#dde2e5; --label:#fff; --well:#eef1f3; --ink:#15181b; --soft:#525b63; --line:#cbd2d6; --good:#0b7544; --zone:#dcefe5; --act:#15181b; --on-act:#fff; --bad:#b3261e; --bar-bg:rgb(233 237 239 / .95);
   --num:"HelveticaNeue-CondensedBlack", "Helvetica Neue Condensed Black", "Arial Narrow", "Roboto Condensed", "Liberation Sans Narrow", system-ui, sans-serif; --text:-apple-system, "Helvetica Neue", system-ui, sans-serif;
   --bar:calc(env(safe-area-inset-bottom) + 60px); --covered:0px; --seen:100dvh; }
-@media (prefers-color-scheme:dark) { :root { --shelf:#20262b; --label:#2f383f; --well:#3a454d; --ink:#f3f5f6; --soft:#b1bbc2; --line:#46525b; --zone:#655c1c; --act:#f3f5f6; --on-act:#15181b; --bad:#ffa198; --bar-bg:rgb(27 32 37 / .95); } }
+@media (prefers-color-scheme:dark) { :root { --shelf:#20262b; --label:#2f383f; --well:#3a454d; --ink:#f3f5f6; --soft:#b1bbc2; --line:#46525b; --good:#62d79a; --zone:#2f4d42; --act:#f3f5f6; --on-act:#15181b; --bad:#ffa198; --bar-bg:rgb(27 32 37 / .95); } }
 * { box-sizing:border-box; min-width:0; }
 [hidden] { display:none !important; }
 html { -webkit-tap-highlight-color:transparent; -webkit-text-size-adjust:100%; background:var(--shelf); }
@@ -40,9 +40,10 @@ h2:focus { outline:none; }
 .words strong { font-weight:600; font-size:1rem; line-height:1.25; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
 .words small { line-height:1.35; }
 .cost { padding:8px 12px 8px 4px; display:grid; align-content:center; justify-items:end; gap:4px; }
-.good .cost { background:var(--good); color:var(--on-good); padding-left:10px; }
-.good .cost .spark { stroke:var(--on-good); fill:var(--on-good); }
-.good .words small:first-of-type { color:var(--ink); font-weight:600; }
+.good .cost, .big.good .price { color:var(--good); }
+.good .cost .spark { stroke:var(--good); fill:var(--good); }
+.good .words small:first-of-type::before, .big.good p::before { content:""; display:inline-block; width:0; height:0; margin-right:6px; vertical-align:.1em; border:solid transparent; border-width:7px 5px 0; border-top-color:currentColor; }
+.good .words small:first-of-type { color:var(--good); font-weight:600; }
 .price { font:900 2.05rem/.95 var(--num); letter-spacing:-.02em; white-space:nowrap; font-variant-numeric:tabular-nums; display:inline-flex; align-items:flex-start; }
 .price i { font-style:normal; font-size:.5em; line-height:1.15; margin:.06em .08em 0; }
 .price.long { font-size:1.7rem; }
@@ -102,7 +103,7 @@ dialog::backdrop { background:rgb(0 0 0 / .5); }
 .big .price.long { font-size:2.8rem; }
 .big .price.none { font-size:1.05rem; }
 .big p { font-size:.97rem; line-height:1.35; }
-.big.good { background:var(--good); color:var(--on-good); } .big.good small { color:inherit; }
+.big.good p { color:var(--good); font-weight:600; } .big.good small { font-weight:400; }
 .big small { display:block; }
 :is(dialog, .group) .small { margin-inline:0; }
 dialog .section { margin:20px 0 4px; }

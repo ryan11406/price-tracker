@@ -48,7 +48,7 @@ test('no keys or personal details in the repo, and the page allows only your hel
   for (const f of ['app.js', 'demo.js', 'settings.js', 'helper/wrangler.jsonc', 'helper/src/shelf.js']) assert.doesNotMatch(read(f), /AIza|[a-f0-9]{40,}/);
 });
 
-test('the chart’s good zone agrees with the yellow label', async () => {
+test('the chart’s good zone agrees with the green price', async () => {
   globalThis.document ??= {};
   const { goodUnder } = await import('../screens.js');
   const verdict = { usual: 340, seen: 9 };

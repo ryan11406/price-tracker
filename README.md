@@ -8,7 +8,7 @@ A personal price tracker: a Home Screen web app (this folder, on GitHub Pages) a
 
 Only trusted stores count by default: well-known retailers and brands' own stores (`helper/src/trust.js`), plus any you add. Marketplace sellers never set a price.
 
-A label turns yellow only when a price is at your target or really low against prices this app (or, for flights, Google) has seen. A store's own "was" price never counts.
+A price turns green only when it's at your target or really low against prices this app (or, for flights, Google) has seen. A store's own "was" price never counts.
 
 - Setup: [SETUP.md](SETUP.md)
 - Tests: `npm test`

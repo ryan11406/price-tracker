@@ -41,7 +41,7 @@ export const ago = (at, now = Date.now()) => {
 };
 export const openLink = (text, href, className = 'button') => el('a', { textContent: text, href, className, target: '_blank', rel: 'noopener noreferrer' });
 
-// One shelf label: words on the left, the price on the right. Yellow means a really good price, and nothing else.
+// One shelf label: words on the left, the price on the right. Green means a really good price, and nothing else.
 export function label({ title, lines = [], price, good, extra, onclick, tag }) {
   return el('button', { type: 'button', className: 'label' + (good ? ' good' : ''), onclick },
     el('span', { className: 'words' }, el('strong', title), lines.filter(Boolean).map((l) => (typeof l === 'string' ? el('small', l) : l))),

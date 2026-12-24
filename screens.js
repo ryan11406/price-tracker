@@ -94,7 +94,7 @@ export function drawItems() {
   return [headerBar('Items', el('small', `${s.items.length} tracked`)), list(s.items.map(itemRow))];
 }
 
-// Where the label turns yellow. A flight goes by Google's usual range when there is one, just as its label does.
+// Where the price turns green. A flight goes by Google's usual range when there is one, just as its label does.
 export const goodUnder = (x, enough) => { const under = x.range ? x.range[0] : x.verdict.seen >= enough ? x.verdict.usual * 0.9 : null; return x.target || under ? Math.max(x.target || 0, under || 0) : null; };
 function historyPart(x) {
   if (x.history.length < 2) return el('p', { className: 'small' }, x.price ? 'The price chart starts after a second day of checks.' : '');

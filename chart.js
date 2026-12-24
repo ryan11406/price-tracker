@@ -9,7 +9,7 @@ export function stepPath(points, x, y) {
   return points.map(([d, p], i) => (i ? `H${x(d).toFixed(1)}V${y(p).toFixed(1)}` : `M${x(d).toFixed(1)} ${y(p).toFixed(1)}`)).join('');
 }
 
-// good: at or under this price the label turns yellow. onPick(day, price) runs as a finger moves across.
+// good: at or under this price the price turns green. onPick(day, price) runs as a finger moves across.
 export function priceChart(history, { good = null, label = 'Price history', onPick } = {}) {
   const [W, H, L, R, T, B] = [340, 170, 40, 10, 12, 24];
   const prices = history.map(([, p]) => p);
