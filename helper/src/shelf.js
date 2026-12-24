@@ -1,6 +1,6 @@
 // Your watch list, its price history, and the schedule that keeps both current.
 // Searches are the scarce part (250 a month free), so they are paced through the month and the most overdue goes first.
-import { Problem, account, shopping, explore, flights, page, publicPage, picture, feed, fareFeed, sourceName, DEAL_FEEDS, EXTRA_FEEDS, LENGTHS, VIBES, webLink } from './sources.js';
+import { Problem, account, shopping, explore, flights, page, publicPage, picture, feed, fareFeed, sourceName, DEAL_FEEDS, TOPIC_FEEDS, EXTRA_FEEDS, BRAND_STORES, storeList, LENGTHS, VIBES, webLink } from './sources.js';
 import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, telling, dealWorth, isUsed, ENOUGH } from './match.js';
 import { goodBrand, sameBrand } from './brands.js';
 import { trust, onMarket, plainName } from './trust.js';
@@ -24,6 +24,7 @@ export const START = {
   learn: true,
   stores: { strict: true, trusted: [] },
   brands: { strict: true, liked: [], avoided: [] },
+  watch: [],
   zone: 'America/Los_Angeles',
 };
 
@@ -48,6 +49,8 @@ export function cleanConfig(c = {}, was = START) {
     learn: c.learn === undefined ? was.learn !== false : !!c.learn,
     stores: { strict: (c.stores?.strict ?? was.stores?.strict) !== false, trusted: words(c.stores?.trusted ?? was.stores?.trusted ?? [], 80) },
     brands: { strict: (c.brands?.strict ?? was.brands?.strict) !== false, liked: words(c.brands?.liked ?? was.brands?.liked ?? [], 80), avoided: words(c.brands?.avoided ?? was.brands?.avoided ?? [], 80) },
+    // Extra brand stores you asked it to read, by web address.
+    watch: (Array.isArray(c.watch) ? c.watch : was.watch || []).map((w) => ({ host: text(w.host, 80).toLowerCase(), name: text(w.name, 60), area: text(w.area, 40) || null })).filter((w) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(w.host) && w.name).slice(0, 20),
     zone,
   };
 }
@@ -61,6 +64,8 @@ const counts = (store, c) => c.stores?.strict === false || trust(store, c.stores
 // Worth recommending: a store that counts, and a brand with a name to protect.
 const worthy = (r, c) => counts(r.store, c) && goodBrand(r.title, c.brands, true).ok;
 const itemImage = (i) => i?.offers?.find((o) => o.image)?.image || null;
+const TRIP_DAYS = 3;
+const routeHours = (r, now) => (Date.parse(r.out) - now < 75 * DAY ? 22 : 46);
 const id8 = () => crypto.randomUUID().slice(0, 8);
 const dollars = (n) => '$' + (Number.isInteger(n) ? n.toLocaleString('en-US') : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
@@ -104,9 +109,11 @@ export class Shelf {
       case 'POST /routes/:id/check': await this.manual(() => this.checkRoute(id)); return this.state();
       case 'DELETE /routes/:id': await this.drop('route', id); return this.state();
       case 'POST /trips': await this.manual(async () => this.checkTrips(text(body.length, 10) in LENGTHS ? body.length : (await this.config()).flights.lengths[0])); return this.state();
+      case 'POST /watch': return this.addStore(body);
+      case 'DELETE /watch/:id': { const c = await this.config(); await this.s.put('config', cleanConfig({ watch: (c.watch || []).filter((w) => w.host !== decodeURIComponent(id)) }, c)); await this.s.delete(`shop:${decodeURIComponent(id)}`); return this.state(); }
       case 'POST /areas/:id': await this.manual(() => this.checkArea(id, false, text(body.find, 60))); return this.state();
       case 'POST /start': await this.firstRound(); return this.state();
-      case 'POST /feeds': await this.readFeeds(); return this.state();
+      case 'POST /feeds': await this.readFeeds(); await this.newShops(); return this.state();
       case 'POST /hide': await this.s.put('hidden', [text(body.id, 300), ...((await this.s.get('hidden')) || [])].slice(0, 400)); return this.state();
       case 'POST /act': return this.act(body);
       case 'POST /taste': { const t = await this.taste(); delete t.words[text(body.forget, 40)]; await this.s.put('taste', t); return this.state(); }
@@ -127,6 +134,7 @@ export class Shelf {
     let link = null;
     if (kind === 'deal') {
       link = ((await this.s.get('posts')) || []).find((p) => p.id === id)?.image;
+      for (const shop of link ? [] : await this.all('shop')) link ||= shop.finds.find((f) => f.id === id)?.image;
       for (const a of link ? [] : (await this.config()).interests) link ||= (await this.s.get(`area:${a.id}`))?.finds.find((f) => f.id === id)?.image;
     } else if (kind === 'item') link = itemImage(await this.s.get(`item:${id}`));
     else if (kind === 'trip') { const [length, code] = id.split(':'); link = (await this.s.get(`trips:${length}`))?.rows.find((t) => t.code === code)?.image; }
@@ -158,7 +166,12 @@ export class Shelf {
     const b = { limit: saved.limit || 250, left: saved.left ?? saved.limit ?? 250, exact: saved.exact || 0, month, day: today, used: saved.day === today ? saved.used : 0 };
     // Until SerpApi confirms the real number, start each month fresh.
     if (saved.month && saved.month !== month && !(Date.now() - b.exact < 2 * DAY)) b.left = b.limit;
-    b.perDay = Math.max(1, Math.floor((b.limit * 0.88) / 31));
+    b.renews = saved.renews || null;
+    // Spend what's really left evenly until it renews, keeping some for when you tap Check now. Early on that's about
+    // seven a day. If fewer were needed for a while, the rest gets used instead of expiring.
+    const days = b.renews ? Math.ceil((Date.parse(`${b.renews}T12:00:00Z`) - Date.now()) / DAY) : 0;
+    const spare = Math.min(25, b.limit * 0.1);
+    b.perDay = days > 0 ? Math.max(1, Math.min(Math.ceil(b.limit / 10), Math.floor((b.left + b.used - spare) / days))) : Math.max(1, Math.floor((b.limit * 0.88) / 31));
     return b;
   }
   async spend(auto) { const b = await this.budget(); await this.s.put('budget', { ...b, left: Math.max(0, b.left - 1), used: b.used + (auto ? 1 : 0) }); }
@@ -366,6 +379,7 @@ export class Shelf {
       seen[r.id] = [Math.max(before && now - seen[r.id][1] < 60 * DAY ? before : 0, r.price), now];
     }
     guide.finds = finds.sort((a, b) => b.at - a.at).slice(0, 30);
+    if (!again) guide.dry = finds.some((f) => f.at === now) ? 0 : (guide.dry || 0) + 1;
     const mid = rows.length >= 3 ? median(rows.map((r) => r.price)) : null;
     // Well-reviewed ones that don't cost more than usual: a sensible place to start.
     guide.picks = { ...known(Object.entries(guide.picks || {}).filter(([f]) => area.finds.includes(f))), ...(mid ? { [q]: { at: now, rows: believable(rows).filter((r) => r.rating >= 4.3 && r.reviews >= 50 && r.price <= mid * 1.1).sort((a, b) => b.rating * Math.log10(b.reviews) - a.rating * Math.log10(a.reviews)).slice(0, 4).map(({ title, price: p, store, link, rating, reviews }) => ({ title, price: p, store, link, rating, reviews })) } } : {}) };
@@ -463,10 +477,15 @@ export class Shelf {
     const status = {};
     const fresh = [];
     const fare = fareFeed(config.flights.from);
-    await Promise.all([...DEAL_FEEDS, ...(config.flights.from ? [fare] : []), ...Object.values(EXTRA_FEEDS).filter((x) => config.interests.some((a) => a.extra === x.id))].map(async (f) => {
+    // Each category feed is read about every six hours.
+    const topics = TOPIC_FEEDS.filter((f) => areasFor(f.about, config.interests).length);
+    const before6 = (await this.s.get('feeds')) || {};
+    const now6 = topics.filter((f) => !(now - (before6[f.id]?.at || 0) < 5 * HOUR));
+    for (const f of topics) if (!now6.includes(f)) status[f.id] = before6[f.id];
+    await Promise.all([...DEAL_FEEDS, ...now6, ...(config.flights.from ? [fare] : []), ...Object.values(EXTRA_FEEDS).filter((x) => config.interests.some((a) => a.extra === x.id))].map(async (f) => {
       try {
         const rows = await feed(f);
-        rows.forEach((r) => fresh.push({ ...r, id: r.link, at: r.at || now, from: f.id }));
+        rows.forEach((r) => fresh.push({ ...r, id: r.link, at: r.at || now, from: f.id, ...(f.sure ? { sure: [f.id] } : {}) }));
         status[f.id] = { name: f.name, at: now, ok: true, count: rows.length };
       } catch (e) { status[f.id] = { name: f.name, at: now, ok: false, note: e.message }; }
     }));
@@ -475,13 +494,14 @@ export class Shelf {
     // The same post can be in two feeds. The first one wins.
     for (const p of fresh) {
       const old = before.get(p.id);
+      if (old && p.sure) old.sure = [...new Set([...(old.sure || []), ...p.sure])];
       if (old) for (const k of ['image', 'text', 'seller', 'price', 'ends', 'chosen', 'topics']) if (p[k] && k !== 'price') old[k] = p[k]; else if (k === 'price') old.price ??= p.price;
-      if (!old) { before.set(p.id, p); added.push(p); } else if (old.from === 'dn-new' && p.from.startsWith('dn-')) old.from = p.from;
+      if (!old) { before.set(p.id, p); added.push(p); } else if (/^(?:dn-new|dt-)/.test(old.from) && /^dn-(?:hot|pick)/.test(p.from)) old.from = p.from;
     }
-    await this.s.put('posts', [...before.values()].filter((p) => now - p.at < 6 * DAY).sort((a, b) => b.at - a.at).slice(0, 360));
+    await this.s.put('posts', [...before.values()].filter((p) => now - p.at < 6 * DAY).sort((a, b) => b.at - a.at).slice(0, 520));
     await this.s.put('feeds', status);
     await this.s.put('feedsAt', now);
-    await this.s.put('feedsV', 2);
+    await this.s.put('feedsV', 3);
     const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && goodBrand(p.title, config.brands).ok && this.areasOf(p, config.interests).length);
     const last = (await this.s.get('dealtold')) || 0;
     if (config.alerts.deals && mine.length && now - last > 20 * HOUR) {
@@ -492,7 +512,7 @@ export class Shelf {
 
   // Editors pick what goes in most of these feeds. Where members post, the seller has to be one that counts.
   fair(p, c) { return c.stores?.strict === false || (EXTRA_FEEDS[p.from]?.named ? !!p.seller && counts(p.seller, c) : !onMarket(`${p.title} ${p.seller || ''} ${p.text}`)); }
-  areasOf(p, interests) { return [...new Set([...areasFor(p.title, interests), ...interests.filter((a) => a.extra && a.extra === p.from).map((a) => a.id)])]; }
+  areasOf(p, interests) { return [...new Set([...areasFor(p.title, interests), ...interests.filter((a) => a.extra && a.extra === p.from).map((a) => a.id), ...TOPIC_FEEDS.filter((f) => p.sure?.includes(f.id)).flatMap((f) => areasFor(f.about, interests)).filter((id) => !skipped(p.title, interests.find((a) => a.id === id)))])]; }
 
   // ---- Learning from what you tap ----
   // Opening a deal counts a little, going to the store more, tracking the most, and hiding counts against.
@@ -526,7 +546,7 @@ export class Shelf {
       // Nothing you listed, but close to things you keep going back to.
       const like = !d.areas.length && !d.plain && (liked.length >= 2 || liked.some(([, v]) => v >= 8));
       const score = (d.areas.length ? Math.max(...d.areas.map((id) => level[id] ?? 0)) : -1) + marks.slice(0, 3).reduce((t, [, v]) => t + gentle(v) * 0.7, 0) + dealWorth(d) * 1.2 - (now - d.at) / HOUR / 30;
-      return { d: { ...d, like, why: like ? liked.slice(0, 2).map(([w]) => w) : null }, score, area: d.areas[0] || '' };
+      return { d: { ...d, worth: Math.round(dealWorth(d) * 10) / 10, like, why: like ? liked.slice(0, 2).map(([w]) => w) : null }, score, area: d.areas[0] || '' };
     }).sort((a, b) => b.score - a.score);
     const out = [];
     while (rows.length) {
@@ -539,7 +559,75 @@ export class Shelf {
     return out.map((r) => r.d);
   }
   // Interests share about a third of the searches. The ones you care about come round sooner.
-  areaEvery(c, budget) { const n = c.interests.filter((a) => a.finds.length).length; return Math.max(5, n / (budget.perDay * 0.3)); }
+  // How many days between searches for each interest. They get whatever items and flights leave over, and never less than
+  // a third. One you like more comes round more often, and so does one whose last search turned something up.
+  async pace() {
+    const c = await this.config();
+    const budget = await this.budget();
+    const taste = await this.taste();
+    const now = Date.now();
+    const today = this.day(c.zone, now);
+    let others = c.flights.from ? c.flights.lengths.length / TRIP_DAYS : 0;
+    for (const i of await this.all('item')) others += (i.wide ? 24 / this.itemHours(i, (await this.s.get(`hist:${i.id}`)) || [], now) : 0) + (i.like ? 1 / 7 : 0);
+    for (const r of await this.all('route')) if (r.out > today) others += 24 / routeHours(r, now);
+    const room = Math.max(budget.perDay * 0.35, budget.perDay - others);
+    const weights = new Map();
+    for (const a of c.interests) {
+      if (!a.finds.length) continue;
+      const guide = await this.s.get(`area:${a.id}`);
+      const luck = guide?.dry === undefined ? 0 : guide.dry === 0 ? 0.35 : guide.dry >= 2 ? -0.5 : 0;
+      weights.set(a.id, 2 ** Math.max(-1.5, Math.min(1.5, a.level + luck + (c.learn === false ? 0 : gentle(faded(taste.areas[a.id], now)) / 4))));
+    }
+    const total = [...weights.values()].reduce((t, w) => t + w, 0);
+    return new Map([...weights].map(([id, w]) => [id, Math.max(1, total / room / w)]));
+  }
+  // Steady prices are checked less often, and ones that move or are close to your target more often.
+  itemHours(i, history, now) {
+    // If the store's own page can be read, that's free every day, so searches only have to look for a better store.
+    if (i.offers.some((o) => o.own && !o.out && now - o.at < 2 * DAY)) return 96;
+    const last = history.slice(-6).map(([, p]) => p);
+    if (last.length < 4 || (i.target && i.price && i.price <= i.target * 1.12)) return 22;
+    const swing = Math.max(...last) / Math.min(...last) - 1;
+    return swing >= 0.03 ? 22 : last.length >= 6 ? 66 : 44;
+  }
+
+  // ---- Brand stores ----
+  stores(c) { return [...BRAND_STORES.map((s) => ({ ...s, areas: areasFor(s.about, c.interests) })), ...(c.watch || []).map((w) => ({ ...w, many: true, own: true, areas: w.area && c.interests.some((a) => a.id === w.area) ? [w.area] : [] }))].filter((s) => s.own || s.areas.length); }
+  async addStore(body) {
+    const url = publicPage(/^https?:/i.test(body.link || '') ? body.link : `https://${text(body.link, 100)}`);
+    const c = await this.config();
+    if (this.stores(c).some((s) => s.host.replace(/^www\./, '') === url.hostname.replace(/^www\./, ''))) throw new Problem(400, 'That store is already being read.');
+    await storeList(url.hostname).catch((e) => { throw new Problem(422, e.message === 'No answer' ? 'Couldn’t reach that store.' : 'That store doesn’t publish its product list, so it can’t be read for free. You can still track single items from it.'); });
+    await this.s.put('config', cleanConfig({ watch: [...(c.watch || []), { host: url.hostname, name: text(body.name, 60) || url.hostname.replace(/^www\./, ''), area: body.area }] }, c));
+    await this.readShop(this.stores(await this.config()).find((s) => s.host === url.hostname));
+    return this.state();
+  }
+  // Stores never read before get their first look right away.
+  async newShops() { const have = new Set((await this.all('shop')).map((s) => s.host)); for (const s of this.stores(await this.config()).filter((x) => !have.has(x.host)).slice(0, 8)) await this.readShop(s); }
+  // Reads one page of a store's list and compares every price with the last time.
+  async readShop(shop) {
+    const key = `shop:${shop.host}`;
+    const saved = (await this.s.get(key)) || { page: 1, seen: {}, finds: [] };
+    const c = await this.config();
+    const now = Date.now();
+    let got;
+    try { got = await storeList(shop.host, saved.page); } catch (e) { await this.s.put(key, { ...saved, host: shop.host, name: shop.name, at: now, page: 1, note: e.message }); return; }
+    const skip = c.interests.filter((a) => shop.areas.includes(a.id));
+    const finds = saved.finds.filter((f) => now - f.at < 4 * DAY && !got.rows.some((r) => r.id === f.id));
+    for (const r of got.rows) {
+      if (skip.length && skip.every((a) => skipped(r.title, a))) continue;
+      // A brand's own store only sells its own things. One with many brands has each checked.
+      const named = shop.many ? `${r.vendor} ${r.title}` : `${shop.name} ${r.title}`;
+      const title = r.title.toLowerCase().includes((shop.many ? r.vendor : shop.name).toLowerCase()) ? r.title : named;
+      const before = saved.seen[r.id]?.[0];
+      const fell = before && r.price <= before * 0.92;
+      saved.seen[r.id] = [Math.max(before && now - saved.seen[r.id][1] < 60 * DAY ? before : 0, r.price), now];
+      if (!(fell || (r.was && r.price <= r.was * 0.85)) || (shop.many && !shop.own && !goodBrand(title, c.brands, true).ok)) continue;
+      finds.push({ id: r.id, title, price: r.price, was: fell ? before : r.was, proof: fell ? 'seen' : 'store', store: shop.name, link: r.link, image: r.image, at: now });
+    }
+    const page = got.full && saved.page < 6 ? saved.page + 1 : 1;
+    await this.s.put(key, { host: shop.host, name: shop.name, at: now, page, note: null, count: got.rows.length, finds: finds.sort((a, b) => dealWorth(b) - dealWorth(a)).slice(0, 14), seen: known(Object.entries(saved.seen).sort((a, b) => b[1][1] - a[1][1]).slice(0, 900)) });
+  }
 
   // ---- Alerts ----
   async tell(alert, push) {
@@ -614,18 +702,12 @@ export class Shelf {
     const later = (await this.s.get('later')) || {};
     const add = (key, last, every, run) => { if (later[key] > now) return; const due = (now - (last || 0)) / every; if (due >= 1) jobs.push({ due: last ? due : 1000 + due / 1e6, key, run }); };
     for (const i of await this.all('item')) {
-      if (i.wide) add(`i${i.id}`, i.searched, 22 * HOUR, () => this.checkItem(i.id, true));
+      if (i.wide) add(`i${i.id}`, i.searched, this.itemHours(i, (await this.s.get(`hist:${i.id}`)) || [], now) * HOUR, () => this.checkItem(i.id, true));
       if (i.like) add(`l${i.id}`, i.liked, 7 * DAY, () => this.checkRivals(i.id, true));
     }
-    for (const r of await this.all('route')) if (r.out > today) add(`r${r.id}`, r.searched, 22 * HOUR, () => this.checkRoute(r.id, true));
-    if (c.flights.from) for (const l of c.flights.lengths) add(`t${l}`, (await this.s.get(`trips:${l}`))?.at, 2 * DAY, () => this.checkTrips(l, true));
-    const taste = await this.taste();
-    const every = this.areaEvery(c, await this.budget());
-    for (const a of c.interests) {
-      if (!a.finds.length) continue;
-      const pull = Math.max(-1, Math.min(1, a.level + (c.learn === false ? 0 : gentle(faded(taste.areas[a.id], now)) / 4)));
-      add(`a${a.id}`, (await this.s.get(`area:${a.id}`))?.at, every * 2 ** -pull * DAY, () => this.checkArea(a.id, true));
-    }
+    for (const r of await this.all('route')) if (r.out > today) add(`r${r.id}`, r.searched, routeHours(r, now) * HOUR, () => this.checkRoute(r.id, true));
+    if (c.flights.from) for (const l of c.flights.lengths) add(`t${l}`, (await this.s.get(`trips:${l}`))?.at, TRIP_DAYS * DAY, () => this.checkTrips(l, true));
+    for (const [id, days] of await this.pace()) add(`a${id}`, (await this.s.get(`area:${id}`))?.at, days * DAY, () => this.checkArea(id, true));
     return jobs.sort((a, b) => b.due - a.due);
   }
 
@@ -635,8 +717,12 @@ export class Shelf {
     try {
       await this.readFeeds();
       // Reading a store's page is free, so each linked item is read once a day.
-      const pages = (await this.all('item')).filter((i) => i.url && now - (i.paged || 0) > 20 * HOUR).sort((a, b) => (a.paged || 0) - (b.paged || 0)).slice(0, 7);
+      const pages = (await this.all('item')).filter((i) => i.url && now - (i.paged || 0) > 20 * HOUR).sort((a, b) => (a.paged || 0) - (b.paged || 0)).slice(0, 5);
       for (const i of pages) await this.readStore(i.id);
+      // Two brand stores each time, longest wait first. Also free.
+      const c = await this.config();
+      const ages = new Map((await this.all('shop')).map((s) => [s.host, s.at]));
+      for (const shop of this.stores(c).sort((a, b) => (ages.get(a.host) || 0) - (ages.get(b.host) || 0)).slice(0, 2)) await this.readShop(shop);
       if (this.env.SERPAPI_KEY) {
         await this.refreshBudget();
         const b = await this.budget();
@@ -672,7 +758,10 @@ export class Shelf {
     const allPosts = posts.filter((p) => p.from !== 'fd');
     const fairPosts = allPosts.filter((p) => this.fair(p, c));
     const judged = new Map(fairPosts.map((p) => [p.id, goodBrand(p.title, c.brands)]));
-    const deals = fairPosts.filter((p) => !judged.get(p.id).avoided).map(({ text: about, topics: _o, image, ends: _e, chosen, seller, from, was, ...p }) => ({ ...p, ...(was ? { was, proof: 'store' } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, about: about || null, pic: !!image, pick: from === 'dn-hot' || from === 'dn-pick' || !!chosen, badge: { 'dn-pick': 'DealNews editors’ pick', 'dn-hot': 'Popular on DealNews' }[from] || (chosen ? 'DealNews editors’ pick' : null), areas: this.areasOf({ ...p, from }, c.interests) }));
+    const deals = fairPosts.filter((p) => !judged.get(p.id).avoided).map(({ text: about, topics: _o, sure, image, ends: _e, chosen, seller, from, was, ...p }) => ({ ...p, ...(was ? { was, proof: 'store' } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, about: about || null, pic: !!image, pick: from === 'dn-hot' || from === 'dn-pick' || !!chosen, badge: { 'dn-pick': 'DealNews editors’ pick', 'dn-hot': 'Popular on DealNews' }[from] || (chosen ? 'DealNews editors’ pick' : null), areas: this.areasOf({ ...p, from, sure }, c.interests) }));
+    const shops = new Map((await this.all('shop')).map((x) => [x.host, x]));
+    const stores = this.stores(c).map((x) => ({ host: x.host, name: x.name, own: !!x.own, at: shops.get(x.host)?.at || null, note: shops.get(x.host)?.note || null, areas: x.areas }));
+    for (const x of this.stores(c)) for (const f of shops.get(x.host)?.finds || []) if (!hidden.has(f.id) && !goodBrand(f.title, c.brands, true).avoided) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, source: x.name, seller: x.name, pick: false, areas: x.areas });
     const rates = [];
     for (const a of c.interests) {
       const guide = await this.s.get(`area:${a.id}`);
@@ -688,10 +777,10 @@ export class Shelf {
     const strong = Object.entries(taste.words).map(([w, v]) => [w, faded(v, now)]).sort((a, b) => b[1] - a[1]);
     for (const l of Object.keys(LENGTHS)) { const t = await this.s.get(`trips:${l}`); if (t && c.flights.lengths.includes(l)) trips[l] = { ...t, rows: t.rows.map(({ image, ...r }) => ({ ...r, pic: !!image })) }; }
     return {
-      now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals, taste, c, now),
+      now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals, taste, c, now).slice(0, 320),
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
-      fares: posts.filter((p) => p.from === 'fd').map(({ from, seller: _s, topics: _p, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
-      alerts: (await this.s.get('alerts')) || [], budget: { ...budget, areaDays: Math.round(this.areaEvery(c, budget)) }, feeds: (await this.s.get('feedsV')) === 2 ? Object.values((await this.s.get('feeds')) || {}) : [],
+      fares: posts.filter((p) => p.from === 'fd').map(({ from, seller: _s, topics: _p, sure: _q, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
+      alerts: (await this.s.get('alerts')) || [], budget, stores, every: known([...(await this.pace())].map(([id, d]) => [id, Math.round(d * 10) / 10])), feeds: (await this.s.get('feedsV')) === 3 ? Object.values((await this.s.get('feeds')) || {}) : [],
       ready: { search: !!this.env.SERPAPI_KEY, push: ((await this.s.get('subs')) || []).length > 0 }, ticked: (await this.s.get('ticked')) || null, trouble: (await this.s.get('trouble')) || null, toStart: (await this.waiting()).length, dropped: allPosts.length - fairPosts.length, unbranded: deals.filter((d) => d.plain).length, enough: ENOUGH,
     };
   }
@@ -703,7 +792,7 @@ export class Shelf {
   }
   async load(box) {
     if (box?.app !== 'haggle' || box.v !== 1 || !Array.isArray(box.data)) throw new Problem(400, 'That isn’t a Haggle backup file.');
-    const ok = /^(config|alerts|hidden|taste|triptold|dealtold|item:[\w-]+|route:[\w-]+|hist:[\w-]+|area:[\w-]+|seen:[\w-]+|trips:\w+|fare:[A-Z,]{3,19}:\w+:[A-Z]{3})$/;
+    const ok = /^(config|alerts|hidden|taste|triptold|dealtold|item:[\w-]+|route:[\w-]+|hist:[\w-]+|area:[\w-]+|seen:[\w-]+|shop:[\w.-]+|trips:\w+|fare:[A-Z,]{3,19}:\w+:[A-Z]{3})$/;
     const rows = box.data.filter((r) => Array.isArray(r) && r.length === 2 && ok.test(r[0]) && r[1] !== null && r[1] !== undefined);
     if (!rows.some(([k]) => k === 'config' || k.startsWith('item:'))) throw new Problem(400, 'This backup is empty.');
     for (const [k, v] of rows) {

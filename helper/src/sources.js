@@ -34,7 +34,7 @@ export async function account(env) {
   const res = await fetch(`https://serpapi.com/account.json?api_key=${encodeURIComponent(env.SERPAPI_KEY)}`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
   const data = res?.ok ? await res.json().catch(() => null) : null;
   const left = Number(data?.total_searches_left ?? data?.plan_searches_left);
-  return Number.isFinite(left) ? { left, limit: Number(data.searches_per_month) || 250 } : null;
+  return Number.isFinite(left) ? { left, limit: Number(data.searches_per_month) || 250, renews: /^\d{4}-\d{2}-\d{2}/.exec(data.plan_renewal_date || '')?.[0] || null } : null;
 }
 
 export async function shopping(env, q) {
@@ -162,6 +162,45 @@ export const DEAL_FEEDS = [
   { id: 'dn-pick', name: 'DealNews, editors’ picks', link: 'https://www.dealnews.com/f1682/Staff-Pick/?rss=1' },
   { id: 'toys', name: '9to5Toys', link: 'https://9to5toys.com/feed/' },
 ];
+// DealNews has a feed per category. One is read only if an interest matches its topic words.
+// sure means everything in it belongs to that interest, whatever the title says.
+const topic = (id, name, path, about, sure = true) => ({ id: `dt-${id}`, name: `DealNews, ${name}`, link: `https://www.dealnews.com${path}?rss=1`, about, sure });
+export const TOPIC_FEEDS = [
+  topic('mens', 'men’s clothing', '/c202/Clothing-Accessories/f1/Mens/', 'mens'), topic('shoes', 'men’s shoes', '/c280/Clothing-Accessories/Shoes/f1/Mens/', 'mens'),
+  topic('watch', 'watches', '/c436/Clothing-Accessories/Accessories/Watches/', 'automatic watch'), topic('tools', 'tools', '/c197/Home-Garden/Tools-Hardware/', 'tool set'),
+  topic('light', 'flashlights', '/c648/Home-Garden/Tools-Hardware/Flashlights-Lighting/', 'flashlight', false), topic('golf', 'golf', '/c212/Sports-Fitness/Golf-Items/', 'golf'),
+  topic('comp', 'computers', '/c39/Computers/', 'laptop'), topic('elec', 'electronics', '/c142/Electronics/', 'headphones', false),
+  topic('gym', 'exercise', '/c655/Sports-Fitness/Exercise-Equipment/', 'dumbbell'), topic('cook', 'kitchen', '/c201/Home-Garden/Kitchen/', 'cookware', false),
+  topic('camp', 'camping', '/c298/Sports-Fitness/Camping-Outdoors/', 'fishing flashlight pocket knife', false), topic('hunt', 'hunting gear', '/c704/Sports-Fitness/Camping-Outdoors/Hunting-Gear/', 'holster ammo pocket knife', false),
+  topic('sport', 'sports', '/c211/Sports-Fitness/', 'golf fishing dumbbell', false),
+];
+
+// Brand stores that publish their whole product list. Reading it is free, so these are checked every day.
+export const BRAND_STORES = [
+  { host: 'www.civivi.com', name: 'CIVIVI', about: 'folding knife' }, { host: 'www.keychron.com', name: 'Keychron', about: 'mechanical keyboard' },
+  { host: 'www.taylorstitch.com', name: 'Taylor Stitch', about: 'mens' }, { host: 'longislandwatch.com', name: 'Long Island Watch', about: 'automatic watch', many: true },
+  { host: 'www.gouletpens.com', name: 'Goulet Pens', about: 'fountain pen', many: true }, { host: 'bigidesign.com', name: 'Big Idea Design', about: 'edc' },
+];
+export const PAGE = 120;
+const NOT_GOODS = /gift ?card|free ?gift|gift with|special price\)|warranty|protection plan|shipping (?:insurance|protection)|\bsample\b|donation|do not (?:delete|edit)|e-?gift|replacement part/i;
+export async function storeList(host, pageNo = 1) {
+  const res = await fetch(`${publicPage(`https://${host}/products.json`).href}?limit=${PAGE}&page=${pageNo}`, { signal: AbortSignal.timeout(20000), headers: { Accept: 'application/json', 'User-Agent': AGENT } }).catch(() => null);
+  if (!res) throw new Problem(502, 'No answer');
+  if (!res.ok || !/json/i.test(res.headers.get('Content-Type') || '')) throw new Problem(502, 'This store doesn’t publish its product list.');
+  const { products } = await res.json().catch(() => ({}));
+  if (!Array.isArray(products)) throw new Problem(502, 'This store doesn’t publish its product list.');
+  const rows = products.map((p) => {
+    // The cheapest one you can actually buy today.
+    const v = (p.variants || []).filter((x) => x.available !== false && money(x.price)).sort((a, b) => money(a.price) - money(b.price))[0];
+    const title = plainText(p.title).replace(/[^\p{L}\p{N}\p{P}\p{S}\p{Z}]|\p{Extended_Pictographic}/gu, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!v || !title || money(v.price) < 5 || NOT_GOODS.test(`${p.title} ${p.handle} ${p.product_type}`)) return null;
+    const was = money(v.compare_at_price);
+    const src = imageLink(p.images?.[0]?.src || p.image?.src || '');
+    return { id: `${host}/${p.handle}`.slice(0, 200), title, vendor: plainText(p.vendor).slice(0, 60), price: money(v.price), was: was > money(v.price) ? was : null, link: `https://${host}/products/${encodeURIComponent(p.handle)}`, image: src };
+  }).filter(Boolean);
+  return { rows, full: products.length >= PAGE };
+}
+
 // Read only when one of your interests asks for it. Everything in it belongs to that interest.
 export const EXTRA_FEEDS = {
   gd: { id: 'gd', name: 'gun.deals', link: 'https://gun.deals/rss.xml', named: true },
@@ -206,7 +245,11 @@ export async function feed({ link, only }) {
 
 // Fetches one picture. The address always comes from a price source, never from a request.
 export async function picture(link) {
-  const res = await fetch(publicPage(link), { signal: AbortSignal.timeout(15000), headers: { Accept: 'image/*', 'User-Agent': AGENT } }).catch(() => null);
+  // Ask for a phone-sized copy where the site offers one.
+  const url = publicPage(link);
+  if (url.hostname === 'cdn.shopify.com') url.searchParams.set('width', '640');
+  else if (Number(url.searchParams.get('w')) > 640) url.searchParams.set('w', '640');
+  const res = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { Accept: 'image/*', 'User-Agent': AGENT } }).catch(() => null);
   const type = /^image\/(?:jpeg|jpg|png|webp|gif|avif)/i.exec(res?.headers.get('Content-Type') || '')?.[0];
   if (!res?.ok || !type || Number(res.headers.get('Content-Length') || 0) > 5_000_000) throw new Problem(404, 'No picture for this one.');
   const bytes = await res.arrayBuffer();

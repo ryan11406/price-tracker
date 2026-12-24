@@ -60,3 +60,24 @@ export function spark(history) {
   svg.append(svgEl('path', { d: stepPath(h, x, y) }), svgEl('circle', { cx: x(h.at(-1)[0]), cy: y(p.at(-1)), r: 2.4 }));
   return svg;
 }
+
+// Where today's price sits between the lowest and highest seen, with the good end shaded.
+export function gauge({ low, high, now, good, marks }) {
+  const at = (v) => `${Math.max(0, Math.min(100, ((v - low) / (high - low || 1)) * 100))}%`;
+  const box = document.createElement('div');
+  box.className = 'gauge';
+  box.setAttribute('role', 'img');
+  box.setAttribute('aria-label', `${roundMoney(now)} now. ${marks.map(([v, t]) => `${t} ${roundMoney(v)}`).join(', ')}.`);
+  const bar = document.createElement('div');
+  bar.className = 'gauge-bar';
+  const zone = document.createElement('i');
+  zone.style.width = good ? at(good) : '0%';
+  const dot = document.createElement('b');
+  dot.style.left = at(now);
+  bar.append(zone, dot);
+  const row = document.createElement('div');
+  row.className = 'gauge-marks';
+  row.append(...marks.map(([v, t]) => { const s = document.createElement('span'); s.textContent = `${t} ${roundMoney(v)}`; return s; }));
+  box.append(bar, row);
+  return box;
+}

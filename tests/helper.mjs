@@ -247,7 +247,7 @@ test('deal posts: members’ posts need a trusted seller, and each extra site is
 test('learning: what you tap rises, what you hide sinks, and it can be cleared or switched off', async () => {
   const env = makeEnv();
   const post = (t, n) => [t, `https://www.dealnews.com/${n}`, new Date(Date.now() - n * 60000).toUTCString()];
-  await online([['dealnews', rss(post('Olight flashlight for $40', 9), post('Bath towels for $9', 1), post('Golf umbrella for $20', 2), post('Coffee maker for $30', 3), post('Fenix flashlight with holster for $60', 10))]], async () => {
+  await online([['sort=time', rss(post('Olight flashlight for $40', 9), post('Bath towels for $9', 1), post('Golf umbrella for $20', 2), post('Coffee maker for $30', 3), post('Fenix flashlight with holster for $60', 10))]], async () => {
     let { data } = await call(env, '/feeds', { body: {} });
     const names = (d) => d.deals.map((x) => x.title.split(' ')[0]);
     assert.ok(names(data).indexOf('Golf') < names(data).indexOf('Fenix'));
@@ -379,5 +379,69 @@ test('pictures: other kinds of files are refused, and a store find without one c
     image = { thumbnail: 'http://localhost/x.png' };
     await call(env, '/areas/golf', { body: { find: 'golf balls' } });
     assert.equal((await call(env, '/state')).data.deals[0].pic, false);
+  });
+});
+
+test('credits are paced to the renewal date, so none are wasted and none run out', async () => {
+  const env = makeEnv();
+  const set = async (left, days, used = 0) => { env.map.set('budget', { limit: 250, left, used, renews: new Date(Date.now() + days * DAY).toISOString().slice(0, 10), exact: Date.now(), month: new Date().toISOString().slice(0, 7), day: env.shelf.day('America/Los_Angeles') }); return (await env.shelf.budget()).perDay; };
+  assert.ok([7, 8].includes(await set(250, 30)));
+  assert.ok(await set(200, 10) >= 15, 'plenty left near the end is used');
+  assert.equal(await set(30, 20), 1, 'nearly out slows to a trickle');
+  assert.ok(await set(250, 1) <= 25, 'but never a flood');
+  const same = await set(100, 10, 0); assert.equal(await set(95, 10, 5), same, 'the day’s pace doesn’t drift as it’s used');
+});
+
+test('interests share what items leave over, favorites come round sooner, and steady prices are checked less', async () => {
+  const env = makeEnv();
+  const a = (id, level) => ({ id, name: id, words: [id], finds: ['x'], level });
+  await call(env, '/config', { body: { interests: [a('love', 1), a('okay', 0), a('meh', -1), ...Array.from({ length: 12 }, (_, i) => a(`other${i}`, 1))] } });
+  const p = await env.shelf.pace();
+  assert.ok(p.get('love') < p.get('okay') && p.get('okay') < p.get('meh'));
+  env.map.set('area:okay', { at: 1, dry: 0 }); env.map.set('area:love', { at: 1, dry: 3 });
+  const q = await env.shelf.pace();
+  assert.ok(q.get('okay') < p.get('okay') && q.get('love') > p.get('love'), 'searches that find things come sooner');
+  const now = Date.now(); const h = (...v) => v.map((x, i) => [`2026-12-0${i + 1}`, x]);
+  const hours = (i, hist) => env.shelf.itemHours({ offers: [], ...i }, hist, now);
+  assert.equal(hours({ price: 50 }, h(50, 50, 50, 50, 50, 50)), 66);
+  assert.equal(hours({ price: 45 }, h(50, 50, 48, 45)), 22);
+  assert.equal(hours({ price: 50, target: 46 }, h(50, 50, 50, 50, 50, 50)), 22, 'close to the target stays daily');
+  assert.equal(hours({ price: 50, offers: [{ own: true, at: now }] }, h(50, 45)), 96, 'its own page is read free every day');
+});
+
+const goods = (...rows) => ({ products: rows.map(([title, price, was, more = {}], i) => ({ title, handle: `p${i}-${title.length}`, vendor: 'CIVIVI', product_type: '', variants: [{ price: String(price), compare_at_price: was ? String(was) : null, available: true }], images: [{ src: 'https://cdn.shopify.com/a.jpg?v=1' }], ...more })) });
+test('brand stores are read free: real drops, no gift listings, no sold-out sizes, and you can add your own', async () => {
+  const env = makeEnv({ SERPAPI_KEY: undefined });
+  let list = goods(['Elementum Folding Knife', 80], ['Praxis Folding Knife', 40, 60], ['🎁 CIVIVI Synergy3 Knife (Special Price)', 40, 90], ['Free Gift Pouch', 20, 40], ['Sold Out Knife', 30, 90, { variants: [{ price: '30', compare_at_price: '90', available: false }] }]);
+  await online([['www.civivi.com', () => list], ['shop.example.com', goods(['Olight flashlight', 30, 60, { vendor: 'Olight' }])], ['cdn.shopify.com', () => new Response(PNG, { headers: { 'Content-Type': 'image/jpeg' } })]], async (asked) => {
+    await call(env, '/config', { body: { interests: [{ id: 'knives', name: 'Knives', words: ['folding knife'], finds: [] }] } });
+    let { data } = await call(env, '/feeds', { body: {} });
+    assert.deepEqual(data.stores.map((s) => s.name), ['CIVIVI'], 'only stores that suit an interest');
+    assert.deepEqual(data.deals.map((d) => [d.title, d.proof, d.areas[0]]), [['CIVIVI Praxis Folding Knife', 'store', 'knives']]);
+    list = goods(['Elementum Folding Knife', 60], ['Praxis Folding Knife', 40, 60]);
+    await env.shelf.tick(Date.now());
+    ({ data } = await call(env, '/state'));
+    assert.deepEqual(data.deals.map((d) => [d.price, d.was, d.proof]), [[60, 80, 'seen'], [40, 60, 'store']]);
+    assert.equal((await call(env, `/picture/deal/${encodeURIComponent(data.deals[0].id)}`)).status, 200);
+    assert.match(asked.at(-1).url, /width=640/);
+    assert.equal((await call(env, '/watch', { body: { link: 'nostore.example.org' } })).status, 422);
+    ({ data } = await call(env, '/watch', { body: { link: 'shop.example.com', area: 'knives' } }));
+    assert.deepEqual(data.stores.map((s) => [s.host, s.own]), [['www.civivi.com', false], ['shop.example.com', true]]);
+    assert.ok(data.deals.some((d) => d.title === 'Olight flashlight'));
+    assert.equal((await call(env, '/watch', { body: { link: 'https://shop.example.com/x' } })).status, 400);
+    assert.equal((await call(env, '/watch/shop.example.com', { method: 'DELETE' })).data.stores.length, 1);
+  });
+});
+
+test('category feeds are read only for your interests, and everything in a sure one belongs to it', async () => {
+  const env = makeEnv();
+  await online([['c212', `<rss>${DN('Titleist Players Glove for $15', 'g')}</rss>`], ['dealnews', rss(['Bath mat for $9', 'https://www.dealnews.com/z'])]], async (asked) => {
+    await call(env, '/config', { body: { interests: [{ id: 'golf', name: 'Golf', words: ['golf'], finds: [] }] } });
+    const { data } = await call(env, '/feeds', { body: {} });
+    assert.deepEqual(data.deals.find((d) => d.title.startsWith('Titleist')).areas, ['golf']);
+    assert.ok(asked.some((x) => x.url.includes('/c212/')) && !asked.some((x) => x.url.includes('/c436/')));
+    const n = asked.length;
+    await call(env, '/feeds', { body: {} });
+    assert.ok(!asked.slice(n).some((x) => x.url.includes('/c212/')), 'not again for a few hours');
   });
 });

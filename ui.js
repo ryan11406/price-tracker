@@ -41,11 +41,25 @@ export const ago = (at, now = Date.now()) => {
 };
 export const openLink = (text, href, className = 'button') => el('a', { textContent: text, href, className, target: '_blank', rel: 'noopener noreferrer' });
 
-// One shelf label: words on the left, the price on the right. Green means a really good price, and nothing else.
-export function label({ title, lines = [], price, good, extra, onclick, tag }) {
-  return el('button', { type: 'button', className: 'label' + (good ? ' good' : ''), onclick },
-    el('span', { className: 'words' }, el('strong', title), lines.filter(Boolean).map((l) => (typeof l === 'string' ? el('small', l) : l))),
-    el('span', { className: 'cost' }, tag ? el('span', { className: 'price word' }, tag) : priceText(price), extra));
+const NSVG = 'http://www.w3.org/2000/svg';
+const DRAW = {
+  tag: 'M4 11.500V4h7.500l8.500 8.500-7.500 7.500zM8.200 8.200h.010', plane: 'M3 13l2-1 3.500 1.500 4-2.500L6 6l2-.800 8.500 4 3-1.700c1.500-.800 2.500.900 1 1.900L9 16.500 5.500 16z',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500h4', search: 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L20 20', close: 'M6 6l12 12M18 6L6 18',
+};
+export function icon(name) {
+  const svg = document.createElementNS(NSVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'icon');
+  const path = document.createElementNS(NSVG, 'path'); path.setAttribute('d', DRAW[name]); svg.append(path);
+  return svg;
+}
+// How far off the price is. Solid green means Haggle saw the drop itself. Plain means it's only what the store says.
+export const badge = (off, sure) => (off >= 1 ? el('span', { className: 'badge' + (sure ? ' sure' : '') }, sure ? '▼ ' : '', `${off}% off`) : null);
+export const priceLine = ({ price, was, off, sure, tag, extra }) => el('span', { className: 'line' }, price > 0 || !tag ? priceText(price) : el('span', { className: 'price word' }, tag), was ? el('s', {}, el('span', { className: 'vh' }, 'was '), dollars(was)) : null, badge(off, sure), extra);
+
+// A photo card: picture on the left, then name, price and where it's from.
+export function card({ photo, title, meta, note, good, onclick, big, ...cost }) {
+  return el('button', { type: 'button', className: 'card' + (good ? ' good' : '') + (big ? ' hero' : ''), onclick }, photo,
+    el('span', { className: 'words' }, big ? el('span', { className: 'flag' }, big) : null, el('strong', title), priceLine(cost), note ? el('small', { className: 'note-line' }, note) : null, meta ? el('small', meta) : null));
 }
 
 // ---- Sheets and messages ----

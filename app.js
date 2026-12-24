@@ -26,6 +26,7 @@ async function callHelper(path, body, method) {
 
 // Pictures come through the helper, so stores never see you looking. Kept in memory while the app is open.
 const pictures = new Map();
+const loaded = new Map();
 async function getPicture(kind, id) {
   const key = `${kind}/${encodeURIComponent(id)}`;
   if (!pictures.has(key)) {
@@ -35,15 +36,17 @@ async function getPicture(kind, id) {
       if (!res.ok) throw new Error('No picture');
       return URL.createObjectURL(await res.blob());
     };
-    pictures.set(key, load().catch((e) => { pictures.delete(key); throw e; }));
-    if (pictures.size > 60) { const [old, made] = pictures.entries().next().value; pictures.delete(old); made.then((u) => URL.revokeObjectURL(u), () => {}); }
+    // A picture that failed is remembered too, so scrolling past it doesn't keep asking.
+    pictures.set(key, load().then((u) => { loaded.set(key, u); return u; }));
+    if (pictures.size > 260) { const [old, made] = pictures.entries().next().value; pictures.delete(old); loaded.delete(old); made.then((u) => setTimeout(() => URL.revokeObjectURL(u), 60000), () => {}); }
   }
   return pictures.get(key);
 }
 
 const app = {
   state: null, sample: true, focus: null,
-  picture: (kind, id) => (app.sample ? samplePicture() : getPicture(kind, id)),
+  pictureNow: (kind, id) => (app.sample ? null : loaded.get(`${kind}/${encodeURIComponent(id)}`)),
+  picture: (kind, id) => (app.sample ? samplePicture(kind, id) : getPicture(kind, id)),
   api: (...args) => (app.sample ? sampleApi(app, ...args) : callHelper(...args)),
   redraw() {
     $('view').replaceChildren(...TABS[tab]().flat(3).filter(Boolean));

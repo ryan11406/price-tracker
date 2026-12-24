@@ -1,11 +1,11 @@
 // Deals, Items and Flights, and the sheets that open from them.
-import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, label, priceText, dollars, ago, openLink, sheet, closeSheet, actions, run, toast } from './ui.js';
-import { priceChart, spark, shortDay } from './chart.js';
+import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, priceText, dollars, ago, openLink, sheet, closeSheet, actions, run, toast, icon, badge, card, priceLine } from './ui.js';
+import { priceChart, spark, shortDay, gauge } from './chart.js';
 import { AIRPORTS } from './airports.js';
 
 let app; // { state, api(path, body, method), redraw(), sample }
 export const useApp = (a) => { app = a; };
-const view = { area: 'mine', sort: 'best', length: null, where: 'all', shown: 40 };
+const view = { area: 'mine', sort: 'best', find: null, length: null, where: 'all', shown: 40 };
 const TRIP = { weekend: 'Weekend', week: 'One week', two: 'Two weeks' };
 export const VIBE = { any: 'Anywhere', beaches: 'Beaches', outdoors: 'Outdoors', skiing: 'Skiing', history: 'History', museums: 'Museums' };
 const send = async (path, body, method) => { const next = await app.api(path, body, method); if (next?.config) { app.state = next; app.redraw(); } return next; };
@@ -23,24 +23,45 @@ const hoursText = (m) => (m ? `${Math.floor(m / 60)}h ${m % 60 ? `${m % 60}m` : 
 const datesText = (out, back) => (out ? (back ? `${shortDay(out)} to ${shortDay(back)}` : `${shortDay(out)}, one way`) : '');
 const comma = (...parts) => parts.filter(Boolean).join(', ');
 
-// ---- Rows ----
-const itemRow = (i) => {
-  const best = i.offers.find((o) => !o.out);
-  const line = best ? comma(best.store, ago(best.at)) : i.searched || i.paged ? 'No match found yet. Tap to adjust.' : 'Waiting for its first check';
-  return label({ title: i.name, price: i.price, good: i.verdict.good, extra: spark(i.history), lines: [i.price ? i.verdict.text : null, line], onclick: () => openItem(i.id) });
-};
-const routeRow = (r) => label({ title: `${leavesText(r)} to ${r.name || AIRPORTS[r.to] || r.to}`, price: r.price, good: r.verdict.good, extra: spark(r.history), lines: [r.past ? 'This trip has passed' : r.price ? r.verdict.text : r.none ? 'No flights found for these dates' : 'Waiting for its first check', comma(datesText(r.out, r.back), r.price ? stopsText(r.stops).toLowerCase() : '')], onclick: () => openRoute(r.id) });
-const tripRow = (t) => label({ title: comma(t.name, t.country === 'United States' ? '' : t.country), price: t.price, good: t.verdict.good, lines: [t.verdict.why === 'new' ? null : t.verdict.text, comma(datesText(t.out, t.back)), comma(stopsText(t.stops), hoursText(t.minutes), t.airline)], onclick: () => openTrip(t) });
-// A picture with its space held while it loads, so nothing jumps. If there isn't one, the space closes up.
+// ---- Pictures ----
+// Small ones load only as they come into view. One that's already loaded shows at once, so lists don't flicker.
+const watcher = 'IntersectionObserver' in globalThis ? new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { watcher.unobserve(e.target); e.target.load(); } }), { rootMargin: '300px' }) : null;
+function photo(kind, id, has, glyph = 'tag', className = 'thumb') {
+  const box = el('span', { className }, icon(glyph));
+  if (!has) return box;
+  const put = (src) => { const img = el('img', { alt: '', onload: () => box.classList.add('ready'), onerror: () => img.remove() }); img.src = src; box.append(img); };
+  const ready = app.pictureNow(kind, id);
+  if (ready) { put(ready); return box; }
+  box.load = () => app.picture(kind, id).then(put, () => {});
+  if (watcher) watcher.observe(box); else box.load();
+  return box;
+}
+// The big one in a sheet. If there isn't one after all, its space closes up.
 function picturePart(kind, id, title) {
   const box = el('div', { className: 'picture' });
   const gone = () => box.remove();
   app.picture(kind, id).then((src) => { const img = el('img', { alt: title, onload: () => box.classList.add('ready'), onerror: gone }); img.src = src; box.append(img); }, gone);
   return box;
 }
-const cut = (d) => Math.round((1 - d.price / d.was) * 100);
-const proofText = (d) => (d.proof === 'seen' ? `${cut(d)}% drop, was ${dollars(d.was)}` : d.was ? `Store says ${cut(d)}% off ${dollars(d.was)}` : d.badge || null);
-const dealRow = (d) => label({ title: d.title, price: d.price, tag: d.price ? null : 'See deal', good: d.proof === 'seen', lines: [d.like ? `Like the ${d.why.join(' and ')} deals you open` : null, d.plain ? 'No brand Haggle recognizes' : null, proofText(d), comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at))], onclick: () => openDeal(d) });
+
+// ---- Rows ----
+const usualOff = (x) => (x.verdict.usual && x.price < x.verdict.usual ? Math.round((1 - x.price / x.verdict.usual) * 100) : 0);
+// A drop is only shown as a badge once there's enough history to call it one.
+const drop = (x) => (x.verdict.good && x.verdict.seen >= app.state.enough ? usualOff(x) : 0);
+const itemFace = (i) => {
+  const best = i.offers.find((o) => !o.out);
+  return { photo: photo('item', i.id, i.pic), title: i.name, price: i.price, good: i.verdict.good, off: drop(i), sure: true, was: drop(i) ? i.verdict.usual : null, extra: drop(i) ? null : spark(i.history), note: i.price && !drop(i) ? i.verdict.text : null, meta: best ? comma(best.store, ago(best.at)) : i.searched || i.paged ? 'No match found yet. Tap to adjust.' : 'Waiting for its first check', onclick: () => openItem(i.id) };
+};
+const routeName = (r) => `${leavesText(r)} to ${r.name || AIRPORTS[r.to] || r.to}`;
+// A flight you follow borrows the picture of the same place from the cheap trips, if there is one.
+const placePhoto = (code) => { const t = Object.values(app.state.trips).flatMap((x) => x.rows).find((x) => x.code === code && x.pic); return t ? photo('trip', tripKey(t), true, 'plane', 'thumb view') : photo('', '', false, 'plane'); };
+const routeFace = (r) => ({ photo: placePhoto(r.to), title: routeName(r), price: r.price, good: r.verdict.good, extra: spark(r.history), note: r.past ? 'This trip has passed' : r.price ? r.verdict.text : r.none ? 'No flights found for these dates' : 'Waiting for its first check', meta: comma(datesText(r.out, r.back), r.price ? stopsText(r.stops).toLowerCase() : ''), onclick: () => openRoute(r.id) });
+const tripKey = (t) => `${t.length}:${t.code}`;
+const tripTile = (t) => el('button', { type: 'button', className: 'tile' + (t.verdict.good ? ' good' : ''), onclick: () => openTrip(t) }, photo('trip', tripKey(t), t.pic, 'plane', 'scene'),
+  el('span', { className: 'words' }, el('strong', comma(t.name, t.country === 'United States' ? '' : t.country)), priceLine({ price: t.price, off: drop(t), sure: true }), t.verdict.why === 'target' ? el('small', { className: 'note-line' }, t.verdict.text) : null, el('small', comma(datesText(t.out, t.back), stopsText(t.stops).toLowerCase()))));
+const cut = (d) => (d.was > d.price ? Math.round((1 - d.price / d.was) * 100) : 0);
+const proofText = (d) => (d.proof === 'seen' ? `Haggle saw it at ${dollars(d.was)}` : d.was ? `The store says it was ${dollars(d.was)}` : d.badge || null);
+const dealFace = (d) => ({ photo: photo('deal', d.id, d.pic), title: d.title, price: d.price, tag: 'See the sale', was: d.was, off: cut(d), sure: d.proof === 'seen', good: d.proof === 'seen', note: d.like ? `Like the ${d.why.join(' and ')} deals you open` : d.plain ? 'No brand Haggle recognizes' : d.badge || null, meta: comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at)), onclick: () => openDeal(d) });
 
 // ---- Deals ----
 // Says what was looked at and why nothing is showing, so an empty screen is never a mystery.
@@ -51,34 +72,59 @@ function emptyDeals(s) {
   const read = s.feeds.filter((f) => f.ok);
   if (!read.length) return panel('Couldn’t read any deal sites', 'They may be busy or turning the helper away. Settings, under Searches, shows what each one said.', look);
   const others = s.deals.length;
-  return panel(view.area === 'mine' ? 'No matches in your interests yet' : 'Nothing here yet', others && view.area !== 'all' ? `Haggle has ${others} other recent ${others === 1 ? 'deal' : 'deals'} under Everything. Each interest is searched again about every ${s.budget.areaDays} days.` : `Each interest is searched again about every ${s.budget.areaDays} days, and deal posts are read every three hours.`, others && view.area !== 'all' ? btn('Show everything', () => { view.area = 'all'; app.redraw(); }, 'quiet') : null, look);
+  return panel(view.area === 'mine' ? 'No matches in your interests yet' : 'Nothing here yet', others && view.area !== 'all' ? `Haggle has ${others} other recent ${others === 1 ? 'deal' : 'deals'} under Everything. Your favorites are searched most often.` : 'Deal posts are read every three hours, and your favorites are searched most often.', others && view.area !== 'all' ? btn('Show everything', () => { view.area = 'all'; app.redraw(); }, 'quiet') : null, look);
+}
+// The strip at the top: whatever you already track that's at a good price, biggest drop first.
+function goodNow(s) {
+  const size = (x) => x.verdict.off ?? usualOff(x);
+  const small = (face, key) => [key, () => { const { extra, meta, ...f } = face(); return card(f); }];
+  return [...s.items.filter((i) => i.verdict.good).map((i) => small(() => itemFace(i), size(i))), ...s.routes.filter((r) => r.verdict.good && !r.past).map((r) => small(() => routeFace(r), size(r))),
+    ...Object.values(s.trips).flatMap((t) => t.rows).filter((t) => t.verdict.good).sort((a, b) => size(b) - size(a)).slice(0, 4).map((t) => [size(t), () => card({ photo: photo('trip', tripKey(t), t.pic, 'plane', 'thumb view'), title: t.name, price: t.price, good: true, off: drop(t), sure: true, note: drop(t) ? null : t.verdict.text, onclick: () => openTrip(t) })])]
+    .sort((a, b) => b[0] - a[0]).slice(0, 10).map(([, make]) => make());
 }
 export function drawDeals() {
   const s = app.state;
   const fresh = s.alerts.filter((a) => !a.seen).length;
-  // Biggest drop first. One that only met your target still counts, a little.
-  const drop = (x) => x.verdict.off ?? (x.verdict.usual ? (1 - x.price / x.verdict.usual) * 100 : 0);
-  const best = [...s.items.filter((i) => i.verdict.good).map((x) => [x, itemRow]), ...s.routes.filter((r) => r.verdict.good && !r.past).map((x) => [x, routeRow]), ...Object.values(s.trips).flatMap((t) => t.rows).filter((t) => t.verdict.good).sort((a, b) => drop(b) - drop(a)).slice(0, 3).map((x) => [x, tripRow])].sort((a, b) => drop(b[0]) - drop(a[0])).map(([x, row]) => row(x));
-  const pick = (id, name) => { const b = btn(name, () => { view.area = id; view.shown = 40; app.redraw(); }); b.setAttribute('aria-pressed', String(view.area === id)); return b; };
+  const top = goodNow(s);
   if (!['mine', 'all'].includes(view.area) && !areaName(view.area)) view.area = 'mine';
-  const deals = s.deals.filter((d) => (view.area === 'all' ? true : d.plain ? false : view.area === 'mine' ? d.areas.length || d.like : d.areas.includes(view.area)));
+  const fits = (d, area) => (area === 'all' ? true : d.plain ? false : area === 'mine' ? d.areas.length || d.like : d.areas.includes(area));
+  const pick = (id, name) => { const n = s.deals.filter((d) => fits(d, id)).length; const b = btn('', () => { view.area = id; view.shown = 40; app.redraw(); }); b.append(name, n ? el('small', String(n)) : ''); b.setAttribute('aria-pressed', String(view.area === id)); return b; };
+  const words = (view.find || '').toLowerCase().split(/\s+/).filter(Boolean);
+  // Searching looks through everything, not just the interest you're on.
+  const deals = s.deals.filter((d) => (words.length ? words.every((w) => `${d.title} ${d.seller || ''} ${d.source}`.toLowerCase().includes(w)) : fits(d, view.area)));
   if (view.sort === 'new') deals.sort((a, b) => b.at - a.at);
-  const rates = s.rates.filter((r) => r.area === view.area);
+  const rates = words.length ? [] : s.rates.filter((r) => r.area === view.area);
+  const lead = !words.length && view.sort === 'best' && deals[0]?.pic && deals[0].worth >= 3.5 ? deals[0] : null;
+  const rest = lead ? deals.slice(1) : deals;
+  const bell = btn('', openAlerts, 'round tool', fresh ? `Alerts, ${fresh} new` : 'Alerts'); bell.append(icon('bell'), fresh ? el('i', String(fresh)) : '');
+  const finder = btn('', () => { view.find = view.find === null ? '' : null; app.redraw(); document.querySelector('#find')?.focus(); }, 'round tool', view.find === null ? 'Search deals' : 'Close search'); finder.append(icon(view.find === null ? 'search' : 'close'));
+  const checked = Math.max(s.ticked || 0, ...s.feeds.map((f) => f.at || 0));
+  const results = el('div', {}, resultList(deals, lead, rest, words, s));
+  const box = view.find === null ? null : textBox(view.find, { id: 'find', type: 'search', placeholder: 'Search every deal', ariaLabel: 'Search every deal', enterKeyHint: 'search' });
+  // Only the results change while you type, so the keyboard stays up.
+  if (box) box.addEventListener('input', () => { view.find = box.value; const w = box.value.toLowerCase().split(/\s+/).filter(Boolean); const hits = s.deals.filter((d) => (w.length ? w.every((x) => `${d.title} ${d.seller || ''} ${d.source}`.toLowerCase().includes(x)) : fits(d, view.area))); results.replaceChildren(...resultList(hits, null, hits, w, s).flat(3).filter(Boolean)); });
+  const sort = btn(view.sort === 'best' ? 'Best first' : 'Newest first', () => { view.sort = view.sort === 'best' ? 'new' : 'best'; view.shown = 40; app.redraw(); }, 'sort', `Sorted ${view.sort === 'best' ? 'best' : 'newest'} first. Tap to change.`);
   return [
-    headerBar('Deals', btn(fresh ? `Alerts (${fresh})` : 'Alerts', openAlerts, 'quiet slim')),
-    ...(best.length ? [heading('Good prices right now', 'From what you track'), list(best.slice(0, 6))] : []),
-    app.looking ? panel('Setting up for the first time', app.looking.of ? `Searching stores for each of your interests, ${app.looking.of - s.toStart} of ${app.looking.of} done. You can leave this open for a minute or two.` : 'Reading the latest deal posts…', app.looking.of ? el('p', { className: 'small' }, 'This happens once. After this, updates run on a schedule, and opening the app never uses a search.') : null) : null,
-    heading('Found for you'),
-    el('div', { className: 'chips', role: 'group', ariaLabel: 'Show deals for' }, pick('mine', 'My interests'), s.config.interests.map((a) => pick(a.id, a.name)), pick('all', 'Everything')),
-    rates.length ? el('div', { className: 'panel' }, el('h2', 'Going rates'), rates.map((r) => {
-      const now = r.history.at(-1)[1]; const first = r.history[0][1]; const by = Math.round((now / first - 1) * 100);
-      return el('button', { type: 'button', className: 'offer', onclick: () => openRate(r) }, el('span', {}, el('b', r.name), el('small', r.history.length < 2 || Math.abs(by) < 3 ? 'Typical price' : `Typical price, ${by > 0 ? 'up' : 'down'} ${Math.abs(by)}% since ${shortDay(r.history[0][0])}`)), priceText(Math.round(now)));
-    })) : null,
-    deals.length > 1 ? seg([['best', 'Best deals first'], ['new', 'Newest first']], view.sort, (v) => { view.sort = v; view.shown = 40; app.redraw(); }, 'Sort deals') : null,
-    deals.length ? list(deals.slice(0, view.shown).map(dealRow)) : emptyDeals(s),
-    deals.length > view.shown ? btn(`Show ${Math.min(40, deals.length - view.shown)} more`, () => { view.shown += 40; app.redraw(); }, 'quiet wide') : null,
+    el('header', {}, el('div', {}, el('h1', 'Deals'), checked ? el('small', `Updated ${ago(checked)}`) : null), el('div', { className: 'tools' }, finder, bell)),
+    box,
+    words.length || !top.length ? null : [heading('Good prices right now', 'From what you track'), el('div', { className: 'strip' }, top)],
+    app.looking ? panel('Setting up for the first time', app.looking.of ? `Searching stores for each of your interests, ${app.looking.of - s.toStart} of ${app.looking.of} done. You can leave this open for a minute or two.` : 'Reading the latest deals…', app.looking.of ? el('p', { className: 'small' }, 'This happens once. After this, updates run on a schedule, and opening the app never uses a search.') : null) : null,
+    el('div', { className: 'section' }, el('h2', words.length ? 'Search results' : 'Found for you'), deals.length > 1 && !words.length ? sort : null),
+    words.length ? null : el('div', { className: 'chips', role: 'group', ariaLabel: 'Show deals for' }, pick('mine', 'My interests'), s.config.interests.map((a) => pick(a.id, a.name)), pick('all', 'Everything')),
+    rates.length ? ratesPart(rates) : null,
+    results,
   ];
 }
+function resultList(deals, lead, rest, words, s) {
+  if (!deals.length) return [words.length ? panel('No deals match that', 'Try fewer words. To watch for something in particular, tap + and track it.') : emptyDeals(s)];
+  return [lead ? card({ ...dealFace(lead), photo: photo('deal', lead.id, true, 'tag', 'scene'), big: lead.proof === 'seen' ? 'Best drop right now' : 'Top deal right now' }) : null,
+    list(rest.slice(0, view.shown).map((d) => card(dealFace(d)))),
+    rest.length > view.shown ? btn(`Show ${Math.min(40, rest.length - view.shown)} more`, () => { view.shown += 40; app.redraw(); }, 'quiet wide') : null];
+}
+const ratesPart = (rates) => el('details', { className: 'panel rates' }, el('summary', {}, el('h2', 'What things usually cost')), rates.map((r) => {
+  const now = r.history.at(-1)[1]; const first = r.history[0][1]; const by = Math.round((now / first - 1) * 100);
+  return el('button', { type: 'button', className: 'offer', onclick: () => openRate(r) }, el('span', {}, el('b', r.name), el('small', r.history.length < 2 || Math.abs(by) < 3 ? 'Typical price' : `Typical price, ${by > 0 ? 'up' : 'down'} ${Math.abs(by)}% since ${shortDay(r.history[0][0])}`)), priceText(Math.round(now)));
+}));
 
 // Where to start for something you'd like but haven't picked: well reviewed, at trusted stores, at a fair price.
 function openRate(r) {
@@ -97,10 +143,10 @@ function openDeal(d) {
   const again = d.find && !d.pic && d.areas[0] ? btn('Load picture, uses 1 search', () => run(again, async () => { await send(`/areas/${d.areas[0]}`, { find: d.find }); const now = app.state.deals.find((x) => x.id === d.id); if (now?.pic) openDeal(now); else { again.remove(); toast('No picture for this one'); } }), 'quiet wide gap-below') : null;
   sheet(d.title,
     d.pic ? picturePart('deal', d.id, d.title) : again,
-    el('div', { className: 'big' + (d.proof === 'seen' ? ' good' : '') }, d.price ? priceText(d.price) : null, el('p', {}, proofText(d) || `${d.find ? 'At' : 'Posted on'} ${d.source}`, el('small', ago(d.at)))),
+    el('div', { className: 'facts' + (d.proof === 'seen' ? ' good' : '') }, priceLine({ price: d.price, tag: 'See the sale', was: d.was, off: cut(d), sure: d.proof === 'seen' }), el('small', comma(proofText(d), d.find || !d.source ? `at ${d.source}` : d.seller && d.seller !== d.source ? `${d.seller}, posted on ${d.source}` : d.source, ago(d.at)))),
     d.about ? el('p', { className: 'about' }, d.about.length >= 500 ? `${d.about.replace(/\s+\S*$/, '')}…` : d.about, el('small', `From ${d.source}`)) : null,
-    d.proof === 'store' ? el('p', { className: 'small' }, 'That earlier price is the store’s own claim. Haggle hasn’t seen it charge that much.') : null,
-    d.source !== 'The Flight Deal' && !d.find ? el('p', { className: 'small' }, 'Posted deals can end at any time. Check the price on the store’s page.') : null,
+    d.proof === 'store' ? el('p', { className: 'small' }, 'That earlier price is the store’s own claim. Haggle hasn’t seen it charge that much, so the badge stays gray.') : null,
+    d.about && d.source !== 'The Flight Deal' && !d.find ? el('p', { className: 'small' }, 'Posted deals can end at any time. Check the price on the store’s page.') : null,
     d.brand ? null : d.plain ? el('p', { className: 'small' }, 'This title doesn’t name a brand on your good list, so it only shows under Everything.') : null,
     el('div', { className: 'row' }, btn('Track this item', () => addItem({ name: d.title.replace(/\s+(for|from|at)\s+\$.*$/i, '').replace(/\s*\$[\d,.]+.*$/, ''), area: d.areas[0] }), 'quiet'), btn('Hide', async (e) => { if (await run(e.target, () => send('/hide', { id: d.id }))) { closeSheet(); learned('hide', d); } }, 'quiet'), d.brand ? avoid(d.brand, closeSheet) : null),
     actions(go));
@@ -118,12 +164,39 @@ export function openAlerts() {
 // ---- Items ----
 export function drawItems() {
   const s = app.state;
-  if (!s.items.length) return [headerBar('Items'), panel('Track your first item', 'Paste a product link or type its name. Haggle finds it across stores, keeps its price history, and lists similar options.', btn('Track an item', () => addItem()))];
-  return [headerBar('Items', el('small', `${s.items.length} tracked`)), list(s.items.map(itemRow))];
+  if (!s.items.length) return [headerBar('Items'), panel('Track your first item', 'Paste a product link or type its name. Haggle finds it across stores, keeps its price history, and tells you when to buy.', btn('Track an item', () => addItem()))];
+  const good = s.items.filter((i) => i.verdict.good);
+  const rest = s.items.filter((i) => !i.verdict.good);
+  return [el('header', {}, el('div', {}, el('h1', 'Items'), el('small', `${s.items.length} tracked${good.length ? `, ${good.length} at a good price` : ''}`))),
+    good.length ? [heading('Time to buy'), list(good.map((i) => card(itemFace(i))))] : null, rest.length ? [heading(good.length ? 'Still watching' : 'Watching'), list(rest.map((i) => card(itemFace(i))))] : null];
 }
 
 // Where the price turns green. A flight goes by Google's usual range when there is one, just as its label does.
 export const goodUnder = (x, enough) => { const under = x.range ? x.range[0] : x.verdict.seen >= enough ? x.verdict.usual * 0.9 : null; return x.target || under ? Math.max(x.target || 0, under || 0) : null; };
+// What to do about a price, from what's been seen so far. It looks back, it doesn't predict.
+function advice(x) {
+  const v = x.verdict;
+  if (!x.price) return null;
+  const low = v.low ? ` It has been as low as ${dollars(v.low)}.` : '';
+  if (v.why === 'target') return ['good', 'Buy now', 'It’s at your target.'];
+  if (x.range) return x.level === 'low' ? ['good', 'Book it', `Fares for this trip are usually ${dollars(x.range[0])} to ${dollars(x.range[1])}.`] : x.level === 'high' ? ['wait', 'Wait if you can', `Fares for this trip are usually ${dollars(x.range[0])} to ${dollars(x.range[1])}.`] : ['ok', 'Fair price', `This is in the usual range, ${dollars(x.range[0])} to ${dollars(x.range[1])}.`];
+  if (v.good) return ['good', 'Buy now', v.why === 'low' ? `It’s the lowest Haggle has seen, ${v.off}% under the usual ${dollars(v.usual)}.` : `It’s ${v.off}% under the usual ${dollars(v.usual)}.${low}`];
+  if (v.why === 'new') return ['ok', 'Still learning', `Haggle needs ${app.state.enough} days of prices to judge this, and has ${v.seen}. Set a target to be told sooner.`];
+  if (v.why === 'high') return ['wait', 'Wait if you can', `It’s ${-v.off}% over the usual ${dollars(v.usual)}.${low}`];
+  if (v.why === 'dip') return ['ok', 'Decent price', `It’s a little under the usual ${dollars(v.usual)}.${low}`];
+  return ['ok', 'No rush', `This is about what it usually costs.${low}`];
+}
+// The usual price gets its own mark only when it isn't practically the lowest or highest.
+const between = (usual, past) => { const [a, b] = [Math.min(...past), Math.max(...past)]; return usual && (usual - a) / (b - a) > 0.15 && (usual - a) / (b - a) < 0.85; };
+function advicePart(x, line) {
+  const got = advice(x);
+  const past = x.history.map(([, p]) => p);
+  const good = goodUnder(x, app.state.enough);
+  const band = x.range ? { low: Math.min(x.range[0] * 0.75, x.price), high: Math.max(x.range[1] * 1.2, x.price), good: x.range[0], marks: [[x.range[0], 'Usually from'], [x.range[1], 'to']] }
+    : past.length >= app.state.enough && Math.max(...past) > Math.min(...past) ? { low: Math.min(...past), high: Math.max(...past), good, marks: [[Math.min(...past), 'Lowest'], ...(between(x.verdict.usual, past) ? [[x.verdict.usual, 'Usual']] : []), [Math.max(...past), 'Highest']] } : null;
+  return el('div', { className: `advice ${got?.[0] || 'ok'}` }, el('div', { className: 'facts' + (x.verdict.good ? ' good' : '') }, priceLine({ price: x.price, was: drop(x) ? x.verdict.usual : null, off: drop(x), sure: true }), line ? el('small', line) : null),
+    got ? el('p', {}, el('strong', got[1]), ' ', got[2]) : null, band && x.price ? gauge({ ...band, now: x.price }) : null);
+}
 function historyPart(x) {
   if (x.history.length < 2) return el('p', { className: 'small' }, x.price ? 'The price chart starts after a second day of checks.' : '');
   const reading = el('div', { className: 'reading' });
@@ -133,7 +206,6 @@ function historyPart(x) {
   return el('div', {}, reading, priceChart(x.history, { good, onPick: say }), good ? el('p', { className: 'small key' }, `A good price is ${dollars(Math.round(good * 100) / 100)} or less`) : null,
     el('details', { className: 'more' }, el('summary', 'Show as a table'), el('table', {}, el('tbody', {}, [...x.history].reverse().slice(0, 60).map(([d, p]) => el('tr', {}, el('td', shortDay(d)), el('td', dollars(p))))))));
 }
-const bigPrice = (x, line) => el('div', { className: 'big' + (x.verdict.good ? ' good' : '') }, priceText(x.price), el('p', {}, x.price ? x.verdict.text : 'No price yet', line ? el('small', line) : null));
 
 export function openItem(id) {
   const i = app.state.items.find((x) => x.id === id);
@@ -145,7 +217,7 @@ export function openItem(id) {
     o.own ? null : btn('✕', async (e) => { if (await run(e.target, () => send(`/items/${id}/not`, { title: o.title }))) { openItem(id); toast('Removed. It won’t come back.'); } }, 'round', `Not right: ${o.title}`));
   sheet(i.name,
     i.pic ? picturePart('item', i.id, i.name) : null,
-    bigPrice(i, best ? `at ${best.store}` : ''),
+    advicePart(i, best ? `at ${best.store}, ${ago(best.at)}` : ''),
     i.target && !i.verdict.good && i.price ? el('p', { className: 'small' }, `Your target is ${dollars(i.target)}, ${dollars(Math.round((i.price - i.target) * 100) / 100)} away.`) : null,
     historyPart(i),
     heading('Where to buy'),
@@ -242,7 +314,7 @@ export function openRoute(id) {
   const r = app.state.routes.find((x) => x.id === id);
   if (!r) return;
   sheet(`${leavesText(r)} to ${r.name || AIRPORTS[r.to] || r.to}`,
-    bigPrice(r, r.none ? 'No flights found for these dates' : comma(r.airline, stopsText(r.stops).toLowerCase(), hoursText(r.minutes))),
+    advicePart(r, r.none ? 'No flights found for these dates' : comma(r.airline, stopsText(r.stops).toLowerCase(), hoursText(r.minutes))),
     el('p', { className: 'small' }, comma(datesText(r.out, r.back), r.back ? 'round trip for one' : 'for one', r.searched ? `checked ${ago(r.searched)}` : '')),
     historyPart(r),
     el('div', { className: 'row' }, r.past ? null : btn('Check now', async (e) => { if (await run(e.target, () => send(`/routes/${id}/check`, {}))) openRoute(id); }, 'quiet'), btn('Edit', () => sheet('Edit flight', ...flightForm(r)), 'quiet')),
@@ -256,7 +328,7 @@ function openTrip(t) {
     await send(`/routes/${id}/check`, {});
     openRoute(id);
   }), t.link ? 'quiet' : '');
-  sheet(comma(t.name, t.country), t.pic ? picturePart('trip', `${t.length}:${t.code}`, t.name) : null, bigPrice(t, `round trip from ${codes(from)}`),
+  sheet(comma(t.name, t.country), t.pic ? picturePart('trip', `${t.length}:${t.code}`, t.name) : null, el('div', { className: 'facts' + (t.verdict.good ? ' good' : '') }, priceLine({ price: t.price, was: drop(t) ? t.verdict.usual : null, off: drop(t), sure: true }), el('small', comma(`Round trip from ${codes(from)}`, t.verdict.why === 'new' ? '' : t.verdict.text.toLowerCase()))),
     el('p', { className: 'small' }, comma(datesText(t.out, t.back), stopsText(t.stops).toLowerCase(), hoursText(t.minutes), t.airline)),
     el('p', { className: 'small' }, 'This is the cheapest it found for this trip length. Follow it to compare with Google’s usual range and get told if it drops. That uses one search.'),
     actions(t.out ? follow : null, t.link ? openLink('Open in Google', t.link) : null));
@@ -272,7 +344,7 @@ export function drawFlights() {
       await send('/config', { flights: { from: readCode(box) } });
       await findTrips();
     }), 'wide');
-    return [headerBar('Flights'), el('div', { className: 'panel' }, el('h2', 'Where do you fly from?'), el('p', 'Haggle looks for the cheapest places to go over the next six months, and learns what each one usually costs.'), field('Home airport codes', box, 'Add every airport you’d drive to. They’re searched together.'), go), s.routes.length ? [heading('Flights you follow'), list(s.routes.map(routeRow))] : null].flat();
+    return [headerBar('Flights'), el('div', { className: 'panel' }, el('h2', 'Where do you fly from?'), el('p', 'Haggle looks for the cheapest places to go over the next six months, and learns what each one usually costs.'), field('Home airport codes', box, 'Add every airport you’d drive to. They’re searched together.'), go), s.routes.length ? [heading('Flights you follow'), list(s.routes.map((r) => card(routeFace(r))))] : null].flat();
   }
   if (!f.lengths.includes(view.length)) view.length = f.lengths[0];
   const t = s.trips[view.length];
@@ -283,13 +355,13 @@ export function drawFlights() {
   const look = btn(t ? 'Look again' : 'Look now', () => run(look, () => findTrips(view.length)), 'quiet slim');
   return [
     headerBar('Flights', el('small', `From ${home.length === 1 && cities[0] ? cities[0] : codes(f.from)}`)),
-    s.routes.length ? [heading('Flights you follow'), list(s.routes.map(routeRow))] : null,
+    s.routes.length ? [heading('Flights you follow'), list(s.routes.map((r) => card(routeFace(r))))] : null,
     heading('Cheapest trips', t ? `${VIBE[t.vibe] || VIBE.any}, ${ago(t.at)}` : ''),
     f.lengths.length > 1 ? seg(f.lengths.map((l) => [l, TRIP[l]]), view.length, (v) => { view.length = v; app.redraw(); }, 'Trip length') : null,
     t ? seg([['all', 'All'], ['us', 'US'], ['far', 'Abroad']], view.where, (v) => { view.where = v; app.redraw(); }, 'Where') : null,
-    rows.length ? list(rows.slice(0, 40).map(tripRow)) : panel(t ? 'Nothing in this group' : 'No trips yet', t ? 'Try All, or another trip length in Settings.' : 'This runs every couple of days. You can also look now, which uses one search.'),
+    rows.length ? el('div', { className: 'tiles' }, rows.slice(0, 40).map(tripTile)) : panel(t ? 'Nothing in this group' : 'No trips yet', t ? 'Try All, or another trip length in Settings.' : 'This runs every couple of days. You can also look now, which uses one search.'),
     el('div', { className: 'row' }, look, btn('Trip options', () => app.go('settings', 'flights'), 'quiet slim')),
-    posts.length ? [heading('Fare deals', 'Posted on The Flight Deal'), list(posts.slice(0, 12).map((p) => label({ title: p.title.replace(/\.\s*\$.*$/, ''), price: p.price, tag: p.price ? null : 'See fare', lines: [/basic economy/i.test(p.title) ? 'Lowest price is basic economy' : null, ago(p.at)], onclick: () => openDeal({ ...p, source: 'The Flight Deal', areas: [] }) })))] : null,
+    posts.length ? [heading('Fare deals', 'Posted on The Flight Deal'), list(posts.slice(0, 12).map((p) => card({ photo: photo('deal', p.id, p.pic, 'plane'), title: p.title.replace(/\.\s*\$.*$/, ''), price: p.price, tag: 'See the fare', note: /basic economy/i.test(p.title) ? 'Lowest price is basic economy' : null, meta: ago(p.at), onclick: () => openDeal({ ...p, source: 'The Flight Deal', areas: [] }) })))] : null,
   ].flat();
 }
 export const findTrips = (length) => send('/trips', { length });

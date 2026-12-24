@@ -42,17 +42,18 @@ export function drawSettings(app, focus) {
   return [
     el('header', {}, el('h1', 'Settings')),
     group('interests', 'Interests', c.interests.length > 4 ? `${c.interests.length} interests` : c.interests.map((a) => a.name).join(', '),
-      el('p', { className: 'small' }, `Deals are matched by words. Each interest also gets a store search about every ${b.areaDays} days, sooner for the ones you like most, to learn going rates and spot drops.`),
-      c.interests.map((a) => btn('', () => editInterest(app, a, save), 'entry').appendChild(el('span', {}, a.name, el('small', a.words.slice(0, 5).join(', ') + (a.words.length > 5 ? '…' : '')))).parentNode),
+      el('p', { className: 'small' }, `Deals are matched by words. Each one also gets its own store searches. The ones you like most, and the ones that turn up drops, come round more often.`),
+      c.interests.map((a) => btn('', () => editInterest(app, a, save), 'entry').appendChild(el('span', {}, a.name, el('small', s.every?.[a.id] ? `Stores searched ${often(s.every[a.id])}` : 'Matched to deal posts only'))).parentNode),
       btn('Add an interest', () => editInterest(app, null, save), 'quiet wide')),
     group('learning', 'Learning', c.learn ? 'On' : 'Off', learning(app, save)),
     group('stores', 'Trusted stores', c.stores.strict ? 'Trusted only' : 'Any store', trustedStores(app)),
+    s.stores ? group('shops', 'Brand stores', `${s.stores.length} read daily`, brandStores(app)) : null,
     c.brands ? group('brands', 'Good brands', c.brands.strict ? 'Good brands only' : 'Any brand', goodBrands(app)) : null,
     group('flights', 'Trip options', f.from.split(',').join(', ') || 'No airport yet', field('Home airport codes', from, 'Separate several with commas. They’re searched together.'), field('Kind of place', vibe), el('div', {}, lengths), el('p', { className: 'small' }, 'Each length is searched every other day, so more lengths leave fewer searches for items.'), nonstop,
       el('div', { className: 'duo' }, field('US trips under', home), field('Abroad under', abroad)), el('p', { className: 'small' }, 'You’re told about any round trip under these.'), saveTrips),
     group('alerts', 'Alerts', s.ready.push ? 'On' : 'Off', alerts, el('p', { className: 'small' }, 'Nothing is sent between 10 pm and 8 am.'), allow),
     group('searches', 'Searches', s.ready.search ? `${b.left} left` : 'No key yet',
-      s.ready.search ? [el('div', { className: 'meter' }, bar(b.left / b.limit)), el('p', `${b.left} of ${b.limit} searches left this month. Up to ${b.perDay} a day run on their own, most overdue first, and the rest are kept for when you tap Check now. Opening the app uses none.`)] : el('p', 'Add the SERPAPI_KEY secret in Cloudflare to search stores and flights. Product links and deal posts work without it.'),
+      s.ready.search ? [el('div', { className: 'meter' }, bar(b.left / b.limit)), el('p', `${b.left} of ${b.limit} searches left this month. ${b.renews ? `They renew on ${new Date(`${b.renews}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}. ` : ''}About ${b.perDay} a day run on their own, paced so none go to waste, and a few are kept for when you tap Check now. Opening the app uses none.`)] : el('p', 'Add the SERPAPI_KEY secret in Cloudflare to search stores and flights. Product links and deal posts work without it.'),
       s.trouble ? el('p', { className: 'problem' }, `Last problem: ${s.trouble}`) : null,
       el('p', s.ticked ? `Last scheduled check: ${ago(s.ticked)}.` : 'The first scheduled check hasn’t run yet.'),
       s.feeds.map((x) => el('div', { className: 'entry' }, el('span', {}, x.name, el('small', x.ok ? `${x.count} posts, ${ago(x.at)}` : `${x.note}. It’s tried again every three hours.`)))),
@@ -60,10 +61,20 @@ export function drawSettings(app, focus) {
     group('helper', 'Helper', app.sample ? 'Not connected' : 'Connected', helperForm(app)),
     group('backup', 'Backup', '', el('p', 'Saves what you track, price history and settings to a file. It isn’t locked, so keep it somewhere private.'),
       el('div', { className: 'row' }, btn('Save a backup file', (e) => run(e.target, () => backup(app)), 'quiet'), el('label', { className: 'button quiet' }, 'Restore from file', file))),
-    group('privacy', 'Privacy', '', el('p', 'Your list, targets and price history are kept in your own helper on Cloudflare, and a copy stays on this phone. Item names, airports and dates go to SerpApi, which runs the Google searches. Stores you link see the helper reading their page. Deal posts come from DealNews, 9to5Toys, The Flight Deal and any extra site you pick, and are matched inside your helper. Pictures are fetched by your helper, so stores and deal sites don’t see you looking. What it learns from your taps stays there too.'),
+    group('privacy', 'Privacy', '', el('p', 'Your list, targets and price history are kept in your own helper on Cloudflare, and a copy stays on this phone. Item names, airports and dates go to SerpApi, which runs the Google searches. Stores you link see the helper reading their page. Deal posts come from DealNews, 9to5Toys, The Flight Deal and any extra site you pick, and are matched inside your helper. Brand stores see the helper reading their product list. Pictures are fetched by your helper, so stores and deal sites don’t see you looking. What it learns from your taps stays there too.'),
       btn('Delete everything in the helper', (e) => { if (confirm('Delete every tracked item, flight and price history? This can’t be undone.')) run(e.target, async () => { await app.api('/data', null, 'DELETE'); await app.refresh(); toast('Everything was deleted'); }); }, 'danger wide')),
-    el('p', { className: 'small' }, 'Version 9'),
+    el('p', { className: 'small' }, 'Version 10'),
   ];
+}
+const often = (d) => (d < 1.5 ? 'about every day' : d < 6.5 ? `about every ${Math.round(d)} days` : d < 10 ? 'about once a week' : `about every ${Math.round(d / 7)} weeks`).replace('every 1 weeks', 'once a week');
+function brandStores(app) {
+  const { stores, config } = app.state;
+  const link = textBox('', { type: 'url', inputMode: 'url', autocapitalize: 'off', placeholder: 'https://www.example.com' });
+  const area = pickOne([['', 'None'], ...config.interests.map((a) => [a.id, a.name])], '');
+  const add = btn('Read this store daily', () => run(add, async () => { if (link.value.trim().length < 4) throw new Error('Paste the store’s web address first.'); app.state = await app.api('/watch', { link: link.value.trim(), area: area.value }); app.redraw(); toast('Added'); }), 'quiet wide');
+  return el('div', {}, el('p', { className: 'small' }, 'These publish their whole product list, so Haggle reads it straight from them and spots drops without using a search.'),
+    stores.map((x) => el('div', { className: 'entry' }, el('span', {}, x.name, el('small', x.note || (x.at ? `Read ${ago(x.at)}` : 'Waiting for its turn'))), x.own ? btn('Remove', (e) => run(e.target, async () => { app.state = await app.api(`/watch/${encodeURIComponent(x.host)}`, null, 'DELETE'); app.redraw(); }), 'plain slim', `Remove ${x.name}`) : null)),
+    el('div', { className: 'gap' }, field('Add a store', link, 'Works with many smaller brands’ own sites. Haggle checks first and tells you if it can’t.'), field('Interest', area)), add);
 }
 function goodBrands(app) {
   const { config: { brands }, unbranded } = app.state;
