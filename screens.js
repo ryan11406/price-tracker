@@ -5,7 +5,7 @@ import { AIRPORTS } from './airports.js';
 
 let app; // { state, api(path, body, method), redraw(), sample }
 export const useApp = (a) => { app = a; };
-const view = { area: 'mine', length: null, where: 'all', shown: 40 };
+const view = { area: 'mine', sort: 'best', length: null, where: 'all', shown: 40 };
 const TRIP = { weekend: 'Weekend', week: 'One week', two: 'Two weeks' };
 export const VIBE = { any: 'Anywhere', beaches: 'Beaches', outdoors: 'Outdoors', skiing: 'Skiing', history: 'History', museums: 'Museums' };
 const send = async (path, body, method) => { const next = await app.api(path, body, method); if (next?.config) { app.state = next; app.redraw(); } return next; };
@@ -31,7 +31,8 @@ const itemRow = (i) => {
 };
 const routeRow = (r) => label({ title: `${leavesText(r)} to ${r.name || AIRPORTS[r.to] || r.to}`, price: r.price, good: r.verdict.good, extra: spark(r.history), lines: [r.past ? 'This trip has passed' : r.price ? r.verdict.text : r.none ? 'No flights found for these dates' : 'Waiting for its first check', comma(datesText(r.out, r.back), r.price ? stopsText(r.stops).toLowerCase() : '')], onclick: () => openRoute(r.id) });
 const tripRow = (t) => label({ title: comma(t.name, t.country === 'United States' ? '' : t.country), price: t.price, good: t.verdict.good, lines: [t.verdict.why === 'new' ? null : t.verdict.text, comma(datesText(t.out, t.back)), comma(stopsText(t.stops), hoursText(t.minutes), t.airline)], onclick: () => openTrip(t) });
-const proofText = (d) => (d.proof === 'seen' ? `Was ${dollars(d.was)} when last checked` : d.was ? `Store says it was ${dollars(d.was)}` : null);
+const cut = (d) => Math.round((1 - d.price / d.was) * 100);
+const proofText = (d) => (d.proof === 'seen' ? `${cut(d)}% drop, was ${dollars(d.was)}` : d.was ? `Store says ${cut(d)}% off ${dollars(d.was)}` : d.badge || null);
 const dealRow = (d) => label({ title: d.title, price: d.price, tag: d.price ? null : 'See deal', good: d.proof === 'seen', lines: [d.like ? `Like the ${d.why.join(' and ')} deals you open` : null, d.plain ? 'No brand Haggle recognizes' : null, proofText(d), comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at))], onclick: () => openDeal(d) });
 
 // ---- Deals ----
@@ -48,11 +49,13 @@ function emptyDeals(s) {
 export function drawDeals() {
   const s = app.state;
   const fresh = s.alerts.filter((a) => !a.seen).length;
-  const best = [...s.items.filter((i) => i.verdict.good).map(itemRow), ...s.routes.filter((r) => r.verdict.good && !r.past).map(routeRow), ...Object.values(s.trips).flatMap((t) => t.rows).filter((t) => t.verdict.good).slice(0, 3).map(tripRow)];
+  // Biggest drop first. One that only met your target still counts, a little.
+  const drop = (x) => x.verdict.off ?? (x.verdict.usual ? (1 - x.price / x.verdict.usual) * 100 : 0);
+  const best = [...s.items.filter((i) => i.verdict.good).map((x) => [x, itemRow]), ...s.routes.filter((r) => r.verdict.good && !r.past).map((x) => [x, routeRow]), ...Object.values(s.trips).flatMap((t) => t.rows).filter((t) => t.verdict.good).sort((a, b) => drop(b) - drop(a)).slice(0, 3).map((x) => [x, tripRow])].sort((a, b) => drop(b[0]) - drop(a[0])).map(([x, row]) => row(x));
   const pick = (id, name) => { const b = btn(name, () => { view.area = id; view.shown = 40; app.redraw(); }); b.setAttribute('aria-pressed', String(view.area === id)); return b; };
   if (!['mine', 'all'].includes(view.area) && !areaName(view.area)) view.area = 'mine';
   const deals = s.deals.filter((d) => (view.area === 'all' ? true : d.plain ? false : view.area === 'mine' ? d.areas.length || d.like : d.areas.includes(view.area)));
-  if (view.area === 'all') deals.sort((a, b) => b.at - a.at);
+  if (view.sort === 'new') deals.sort((a, b) => b.at - a.at);
   const rates = s.rates.filter((r) => r.area === view.area);
   return [
     headerBar('Deals', btn(fresh ? `Alerts (${fresh})` : 'Alerts', openAlerts, 'quiet slim')),
@@ -64,6 +67,7 @@ export function drawDeals() {
       const now = r.history.at(-1)[1]; const first = r.history[0][1]; const by = Math.round((now / first - 1) * 100);
       return el('button', { type: 'button', className: 'offer', onclick: () => openRate(r) }, el('span', {}, el('b', r.name), el('small', r.history.length < 2 || Math.abs(by) < 3 ? 'Typical price' : `Typical price, ${by > 0 ? 'up' : 'down'} ${Math.abs(by)}% since ${shortDay(r.history[0][0])}`)), priceText(Math.round(now)));
     })) : null,
+    deals.length > 1 ? seg([['best', 'Best deals first'], ['new', 'Newest first']], view.sort, (v) => { view.sort = v; view.shown = 40; app.redraw(); }, 'Sort deals') : null,
     deals.length ? list(deals.slice(0, view.shown).map(dealRow)) : emptyDeals(s),
     deals.length > view.shown ? btn(`Show ${Math.min(40, deals.length - view.shown)} more`, () => { view.shown += 40; app.redraw(); }, 'quiet wide') : null,
   ];

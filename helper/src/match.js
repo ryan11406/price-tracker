@@ -98,6 +98,16 @@ export function judge(history, price, target, today) {
   return { ...base, off, good: false, why: 'usual', text: 'About the usual price' };
 }
 
+// How good a deal looks, 0 to 10. A drop this app saw itself counts most. A store's own "was" price counts for much less,
+// since those are often puffed up, and a percentage in a headline for less still.
+export function dealWorth(d) {
+  const off = d.was > d.price ? (1 - d.price / d.was) * 100 : 0;
+  if (d.proof === 'seen') return Math.min(10, 4 + off / 6);
+  const said = Math.max(0, ...[...String(d.title || '').matchAll(/(\d{2})%\s*(?:off|discount)/gi)].map((m) => (/up to\s*$/i.test(d.title.slice(0, m.index)) ? m[1] / 2 : Number(m[1]))));
+  const claim = off ? Math.min(4.5, off / 11) : Math.min(2.5, said / 20);
+  return Math.min(7, claim + (d.pick ? 2.5 : 0));
+}
+
 // One price a day, the lowest seen that day.
 export function note(history, day, price, keep = 400) {
   const list = history.filter(([d]) => d !== day);

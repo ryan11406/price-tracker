@@ -2,7 +2,7 @@
 
 A personal price tracker: a Home Screen web app (this folder, on GitHub Pages) and a small private helper (`helper/`, a Cloudflare Worker) that checks prices every three hours while the app is closed.
 
-- **Deals:** public deal posts matched to your interests, plus going rates, well-reviewed picks and real drops from store searches. It learns from what you open, track and hide.
+- **Deals:** public deal posts matched to your interests, plus going rates, well-reviewed picks and real drops from store searches. The best deals come first: drops it saw itself count most, a store's own "was" claims much less. It learns from what you open, track and hide.
 - **Items:** paste a link or type a name. It follows that exact item across stores and lists similar options.
 - **Flights:** cheapest places to go from your airport, flights you follow, and posted fare deals.
 

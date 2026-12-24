@@ -330,3 +330,16 @@ test('the first round searches each interest once, then never again however ofte
   });
   assert.equal((await call(makeEnv({ SERPAPI_KEY: undefined }), '/state')).data.toStart, 0);
 });
+
+test('the best deals come first, ahead of newer and better liked but ordinary ones', async () => {
+  const env = makeEnv();
+  const now = Date.now();
+  const post = (id, title, hours, more = {}) => ({ id, link: `https://x.com/${id}`, title, price: 50, at: now - hours * 3600000, from: 'dn-new', text: '', ...more });
+  await call(env, '/config', { body: { interests: [{ id: 'golf', name: 'Golf', words: ['golf'], finds: ['golf balls'], level: 1 }, { id: 'knives', name: 'Knives', words: ['knife'], finds: [], level: 0 }] } });
+  env.map.set('posts', [post('plain', 'Titleist golf balls for $50', 1), post('pick', 'Benchmade knife for $50', 20, { from: 'dn-pick' }), post('claim', 'Callaway golf glove', 5, { was: 70 })]);
+  env.map.set('area:golf', { at: now, turn: 1, rates: {}, picks: {}, finds: [{ id: 'f', title: 'TaylorMade golf balls', price: 30, was: 45, proof: 'seen', store: 'Walmart', link: 'https://x.com/f', at: now - 30 * 3600000, find: 'golf balls' }] });
+  const { deals } = (await call(env, '/state')).data;
+  assert.equal(deals[0].id, 'f');
+  assert.equal(deals.at(-1).id, 'plain', 'newest and in a favorite interest, but not much of a deal');
+  assert.equal(deals.find((d) => d.id === 'pick').badge, 'DealNews editors’ pick');
+});

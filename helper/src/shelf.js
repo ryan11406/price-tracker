@@ -1,7 +1,7 @@
 // Your watch list, its price history, and the schedule that keeps both current.
 // Searches are the scarce part (250 a month free), so they are paced through the month and the most overdue goes first.
 import { Problem, account, shopping, explore, flights, page, publicPage, feed, fareFeed, sourceName, DEAL_FEEDS, EXTRA_FEEDS, LENGTHS, VIBES, webLink } from './sources.js';
-import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, telling, isUsed, ENOUGH } from './match.js';
+import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, telling, dealWorth, isUsed, ENOUGH } from './match.js';
 import { goodBrand, sameBrand } from './brands.js';
 import { trust, onMarket, plainName } from './trust.js';
 import { makeKeys, send, realEndpoint } from './push.js';
@@ -496,7 +496,7 @@ export class Shelf {
     await this.learn(text(body.title, 220), words(body.areas || [], 6).filter((id) => interests.some((a) => a.id === id)), weight);
     return { ok: true };
   }
-  // What you care about most goes first, new before old, without letting one interest take over the list.
+  // The best deals go first. What you care about and how new it is settle the rest, and no one interest takes over the list.
   rank(deals, taste, c, now) {
     const on = c.learn !== false;
     const word = (w) => (on ? faded(taste.words[w], now) : 0);
@@ -506,7 +506,7 @@ export class Shelf {
       const liked = marks.filter(([, v]) => v >= 3);
       // Nothing you listed, but close to things you keep going back to.
       const like = !d.areas.length && !d.plain && (liked.length >= 2 || liked.some(([, v]) => v >= 8));
-      const score = (d.areas.length ? Math.max(...d.areas.map((id) => level[id] ?? 0)) : -1) + marks.slice(0, 3).reduce((t, [, v]) => t + gentle(v) * 0.7, 0) + (d.pick ? 0.5 : 0) + (d.proof === 'seen' ? 3 : 0) - (now - d.at) / HOUR / 18;
+      const score = (d.areas.length ? Math.max(...d.areas.map((id) => level[id] ?? 0)) : -1) + marks.slice(0, 3).reduce((t, [, v]) => t + gentle(v) * 0.7, 0) + dealWorth(d) * 1.2 - (now - d.at) / HOUR / 30;
       return { d: { ...d, like, why: like ? liked.slice(0, 2).map(([w]) => w) : null }, score, area: d.areas[0] || '' };
     }).sort((a, b) => b.score - a.score);
     const out = [];
@@ -647,13 +647,13 @@ export class Shelf {
       const history = hists.get(`hist:${i.id}`) || [];
       const { told, not, ...rest } = i;
       return { unsure: [], ...rest, similar: rest.similar.filter((o) => worthy(o, c)).map((o) => ({ ...o, brand: goodBrand(o.title, c.brands, true).brand })), offers: rest.offers.map((o) => ({ ...o, known: trust(o.store, c.stores?.trusted) === 'ok' })), history: history.slice(-180), verdict: judge(history, i.price, i.target, today) };
-    }).sort((a, b) => b.verdict.good - a.verdict.good || b.added - a.added);
+    }).sort((a, b) => b.verdict.good - a.verdict.good || (b.verdict.off || 0) - (a.verdict.off || 0) || b.added - a.added);
     const routes = (await this.all('route')).map(({ told, ...r }) => { const history = hists.get(`hist:${r.id}`) || []; return { ...r, past: r.out <= today, history: history.slice(-180), verdict: this.fareVerdict(r, history, today) }; }).sort((a, b) => a.past - b.past || (a.out < b.out ? -1 : 1));
     const posts = ((await this.s.get('posts')) || []).filter((p) => !hidden.has(p.id));
     const allPosts = posts.filter((p) => p.from !== 'fd');
     const fairPosts = allPosts.filter((p) => this.fair(p, c));
     const judged = new Map(fairPosts.map((p) => [p.id, goodBrand(p.title, c.brands)]));
-    const deals = fairPosts.filter((p) => !judged.get(p.id).avoided).map(({ text: _t, topics: _o, seller, from, was, ...p }) => ({ ...p, ...(was ? { was, proof: 'store' } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, pick: from === 'dn-hot' || from === 'dn-pick', areas: this.areasOf({ ...p, from }, c.interests) }));
+    const deals = fairPosts.filter((p) => !judged.get(p.id).avoided).map(({ text: _t, topics: _o, seller, from, was, ...p }) => ({ ...p, ...(was ? { was, proof: 'store' } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, pick: from === 'dn-hot' || from === 'dn-pick', badge: { 'dn-pick': 'DealNews editors’ pick', 'dn-hot': 'Popular on DealNews' }[from] || null, areas: this.areasOf({ ...p, from }, c.interests) }));
     const rates = [];
     for (const a of c.interests) {
       const guide = await this.s.get(`area:${a.id}`);

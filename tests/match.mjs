@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compare, tokens, packOf, rivalWords, judge, note, believable, areasFor } from '../helper/src/match.js';
+import { dealWorth, compare, tokens, packOf, rivalWords, judge, note, believable, areasFor } from '../helper/src/match.js';
 import { START } from '../helper/src/shelf.js';
 import { trust } from '../helper/src/trust.js';
 import { brandOf, goodBrand } from '../helper/src/brands.js';
@@ -101,4 +101,15 @@ test('brands: the real maker is found, and borrowed names are not', () => {
   assert.equal(goodBrand('Wuben X4 Flashlight', { liked: ['wuben'] }, true).ok, true);
   assert.equal(goodBrand('Ryobi 18V Drill', { avoided: ['RYOBI'] }, true).avoided, true);
   assert.equal(goodBrand('No name drill', { strict: false }, true).ok, true);
+});
+
+test('deal quality: a drop we saw beats an editor’s pick, which beats a store’s own claim', () => {
+  const seen = dealWorth({ title: 'a', price: 80, was: 100, proof: 'seen' });
+  const picked = dealWorth({ title: 'a', price: 60, was: 100, proof: 'store', pick: true });
+  const claimed = dealWorth({ title: 'a', price: 10, was: 100, proof: 'store' });
+  const upTo = dealWorth({ title: 'Up to 60% off knives', price: null });
+  const flat = dealWorth({ title: '60% off knives', price: null });
+  const none = dealWorth({ title: 'Knife for $20', price: 20 });
+  assert.ok(seen > picked && picked > claimed && claimed > flat && flat > upTo && upTo > none, [seen, picked, claimed, flat, upTo, none].join());
+  assert.equal(none, 0);
 });

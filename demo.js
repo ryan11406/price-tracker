@@ -12,7 +12,7 @@ export function sampleState() {
   const other = (title, store, price, rating, reviews) => ({ title, store, price, rating, reviews, link, brand: null, at: now - 30 * HOUR_MS });
   const item = (id, name, area, price, history, verdict, offers, similar, more = {}) => ({ id, name, area, price, history, verdict, offers, unsure: [], similar, added: now, url: null, like: 'golf balls', target: null, used: false, quiet: false, wide: true, searched: now, ...more });
   const trip = (code, name, country, price, out, len, stops, minutes, airline, verdict = { good: false, why: 'usual', text: 'About the usual price', usual: price, seen: 9 }) => ({ code, name, country, price, out: inDays(out), back: inDays(out + len), stops, minutes, airline, link, length: 'week', verdict });
-  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, like: false, why: null, ...more });
+  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, badge: null, like: false, why: null, ...more });
   return {
     now, enough: 4, ticked: now - 2 * HOUR_MS, trouble: null, toStart: 0, dropped: 3, unbranded: 1, ready: { search: true, push: false },
     config: {
@@ -38,9 +38,9 @@ export function sampleState() {
     rates: [{ area: 'golf', name: 'golf balls dozen', history: [[dayAgo(40), 36], [dayAgo(20), 34], [dayAgo(2), 32]], picks: [other('Soft urethane golf balls, 12 pack', 'Fairway Shop', 29.99, 4.6, 812)] }, { area: 'golf', name: 'golf rangefinder', history: [[dayAgo(12), 189]], picks: [] }, { area: 'gym', name: 'adjustable dumbbells', history: [[dayAgo(30), 268], [dayAgo(3), 271]], picks: [] }],
     deals: [
       deal('d1', 'Slope rangefinder with magnet', 119, ['golf'], 9, { was: 159, proof: 'seen', source: 'Fairway Shop' }),
-      deal('d2', 'Golf polos, two for $40 + free shipping', 40, ['golf'], 2),
       deal('d3', '300 lb. Olympic barbell and plate set', 279, ['gym'], 6, { was: 499, proof: 'store', source: 'Iron House' }),
-      deal('d4', '6-quart air fryer for $48', 48, ['food'], 11),
+      deal('d4', '6-quart air fryer for $48', 48, ['food'], 11, { pick: true, badge: 'DealNews editors’ pick' }),
+      deal('d2', 'Golf polos, two for $40 + free shipping', 40, ['golf'], 2),
       deal('d5', 'USB-C chargers and cables, up to 60% off', null, ['tech'], 14),
       deal('d7', 'Rechargeable pocket flashlight and pen set', 34, [], 4, { like: true, why: ['flashlight', 'pocket'] }),
       deal('d6', 'Winter jackets from $35', 35, [], 5, { plain: true }),
