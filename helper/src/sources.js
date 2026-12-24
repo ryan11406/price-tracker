@@ -170,6 +170,7 @@ export const TOPIC_FEEDS = [
   topic('watch', 'watches', '/c436/Clothing-Accessories/Accessories/Watches/', 'automatic watch'), topic('tools', 'tools', '/c197/Home-Garden/Tools-Hardware/', 'tool set'),
   topic('light', 'flashlights', '/c648/Home-Garden/Tools-Hardware/Flashlights-Lighting/', 'flashlight', false), topic('golf', 'golf', '/c212/Sports-Fitness/Golf-Items/', 'golf'),
   topic('comp', 'computers', '/c39/Computers/', 'laptop'), topic('elec', 'electronics', '/c142/Electronics/', 'headphones', false),
+  topic('parts', 'PC parts', '/c93/Computers/Upgrades-Components/', 'graphics card', false), topic('drives', 'drives', '/c56/Computers/Storage/Hard-Drives/', 'nvme', false),
   topic('gym', 'exercise', '/c655/Sports-Fitness/Exercise-Equipment/', 'dumbbell'), topic('cook', 'kitchen', '/c201/Home-Garden/Kitchen/', 'cookware', false),
   topic('camp', 'camping', '/c298/Sports-Fitness/Camping-Outdoors/', 'fishing flashlight pocket knife', false), topic('hunt', 'hunting gear', '/c704/Sports-Fitness/Camping-Outdoors/Hunting-Gear/', 'holster ammo pocket knife', false),
   topic('sport', 'sports', '/c211/Sports-Fitness/', 'golf fishing dumbbell', false),
