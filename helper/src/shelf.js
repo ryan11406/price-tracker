@@ -1,6 +1,6 @@
 // Your watch list, its price history, and the schedule that keeps both current.
 // Searches are the scarce part (250 a month free), so they are paced through the month and the most overdue goes first.
-import { Problem, account, shopping, explore, flights, page, publicPage, picture, feed, fareFeed, sourceName, DEAL_FEEDS, TOPIC_FEEDS, EXTRA_FEEDS, BRAND_STORES, storeList, LENGTHS, VIBES, webLink } from './sources.js';
+import { Problem, account, shopping, amazon, amazonLink, explore, flights, page, publicPage, picture, feed, fareFeed, sourceName, DEAL_FEEDS, TOPIC_FEEDS, EXTRA_FEEDS, BRAND_STORES, storeList, LENGTHS, VIBES, webLink } from './sources.js';
 import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, telling, dealWorth, isUsed, shortName, tokens, ENOUGH } from './match.js';
 import { tidyPost, oncePer } from './posts.js';
 import { goodBrand, sameBrand, brandOf } from './brands.js';
@@ -10,7 +10,10 @@ import { makeKeys, send, realEndpoint } from './push.js';
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
 const LIMITS = { items: 60, routes: 20, interests: 20 };
-const OFFER_LIFE = 10 * DAY;
+const OFFER_LIFE = 8 * DAY;
+// Amazon and the other stores take turns, so having both costs no more searches than having one.
+const SIDES = { stores: shopping, amazon };
+const sideOf = (o) => o.side || 'stores';
 
 // A first guess at what you're into. All of it can be changed in the app.
 export const START = {
@@ -97,7 +100,10 @@ export class Shelf {
       case 'GET /ping': return { ok: true, ready: { search: !!this.env.SERPAPI_KEY } };
       case 'GET /state': return this.state();
       case 'POST /config': { const old = await this.config(); const next = cleanConfig(body, old); await this.s.put('config', next); if (next.flights.from !== old.flights.from) await this.forgetTrips(); return this.state(); }
-      case 'POST /page': { const got = await page(body.url); return { ...got, image: undefined, known: trust(got.store, (await this.config()).stores?.trusted) === 'ok' }; }
+      case 'POST /page': {
+        const amz = amazonLink(body.url);
+        if (amz) return { title: amz.name || null, price: null, store: 'Amazon', known: true, link: body.url, warning: amz.name ? 'Amazon doesn’t let its pages be read, so Haggle will find this by name, at Amazon and other stores.' : 'That Amazon link doesn’t say what it is. Type the name, and Haggle will find it at Amazon and other stores.' };
+        const got = await page(body.url); return { ...got, image: undefined, known: trust(got.store, (await this.config()).stores?.trusted) === 'ok' }; }
       case 'POST /brands': return this.setBrands(body);
       case 'POST /stores': return this.setStores(body);
       case 'POST /find': return this.find(body);
@@ -195,7 +201,7 @@ export class Shelf {
   async checkNow(id) {
     const item = await this.s.get(`item:${id}`);
     if (!item) throw new Problem(404, 'That item is gone.');
-    if (item.url) await this.readStore(id);
+    if (item.url && !amazonLink(item.url)) await this.readStore(id);
     // A linked item still works with no search key.
     if (item.wide && (this.env.SERPAPI_KEY || !item.url)) await this.manual(() => this.checkItem(id));
   }
@@ -214,9 +220,9 @@ export class Shelf {
       name, url, like: text(body.like ?? old?.like ?? rivalWords(name), 80), area: text(body.area ?? old?.area ?? (old ? '' : areasFor(name, (await this.config()).interests)[0]), 40) || null,
       target: body.target === undefined ? old?.target ?? null : price(body.target), used: !!(body.used ?? old?.used), quiet: !!(body.quiet ?? old?.quiet),
       // Off means: watch only the store you linked.
-      wide: url ? !!(body.wide ?? old?.wide ?? true) : true,
+      wide: url && !amazonLink(url) ? !!(body.wide ?? old?.wide ?? true) : true,
     };
-    if (renamed || (old && (old.url !== url || old.wide !== item.wide || old.used !== item.used))) { item.offers = []; item.unsure = []; item.similar = []; item.price = null; item.searched = 0; item.paged = 0; item.told = null; }
+    if (renamed || (old && (old.url !== url || old.wide !== item.wide || old.used !== item.used))) { item.offers = []; item.unsure = []; item.similar = []; item.price = null; item.searched = 0; item.sides = {}; item.paged = 0; item.told = null; }
     if (renamed) await this.s.delete(`hist:${item.id}`);
     if (old && old.target !== item.target) item.told = null;
     if (old && old.like !== item.like) { item.liked = 0; item.similar = []; }
@@ -359,23 +365,40 @@ export class Shelf {
   async checkItem(id, auto, ready) {
     const item = await this.s.get(`item:${id}`);
     if (!item) throw new Problem(404, 'That item is gone.');
-    const rows = ready || await this.search(item.name, auto);
+    const side = ready ? 'stores' : this.nextSide(item);
+    const sides = item.sides || {};
+    let rows = ready;
+    try { rows ||= await this.search(item.name, auto, side); } catch (e) {
+      // The other one gets the next turn, so trouble at one never holds up both.
+      if (e.status !== 429) await this.s.put(`item:${id}`, { ...item, sides: { ...sides, [side]: { ...sides[side], at: Date.now() } } });
+      throw e;
+    }
     const now = Date.now();
     item.searched = now;
+    const linked = amazonLink(item.url)?.asin;
     const not = new Set(item.not || []);
     const like = [];
     const same = [];
     for (const r of rows) {
       if (not.has(r.title) || (r.used && !item.used)) continue;
-      const kind = compare(item.name, r.title, { used: item.used });
-      if (kind === 'same') same.push({ title: r.title, price: r.price, store: r.store, link: r.link, image: r.image, at: now });
+      const kind = linked && r.asin === linked ? 'same' : compare(item.name, r.title, { used: item.used });
+      if (kind === 'same') same.push({ title: r.title, price: r.price, store: r.store, link: r.link, image: r.image, at: now, ...(side === 'amazon' ? { side } : {}) });
       else if (kind === 'similar') like.push(r);
     }
-    item.offers = [...item.offers.filter((o) => o.own), ...(item.wide ? same : [])];
-    item.unsure = [];
-    item.missed = !same.length;
+    // What the other one found last time still stands until its next turn.
+    item.sides = { ...sides, [side]: { at: now, miss: same.length ? 0 : (sides[side]?.miss || 0) + 1 } };
+    item.offers = [...item.offers.filter((o) => o.own || sideOf(o) !== side), ...(item.wide ? same : [])];
+    if (side === 'stores') item.unsure = [];
+    item.missed = !item.offers.length;
     await this.rivals(item, like, now);
     await this.settle(item);
+  }
+
+  // Whose turn it is. One that never has the item is asked less, and one with the best price a little more.
+  nextSide(item) {
+    const best = item.offers.find((o) => !o.out && !o.own);
+    const wait = (side) => { const s = item.sides?.[side] || (side === 'stores' && item.searched ? { at: item.searched } : {}); return s.at ? (Date.now() - s.at) / ((s.miss >= 2 ? 4 : 1) * (best && sideOf(best) === side ? 1 : 1.25)) : Infinity; };
+    return wait('amazon') > wait('stores') ? 'amazon' : 'stores';
   }
 
   // Similar things worth a look: rated well, sensible in price, cheapest first.
@@ -397,7 +420,7 @@ export class Shelf {
     await this.settle(item, false);
   }
 
-  async search(q, auto) { await this.spend(auto); return shopping(this.env, q); }
+  async search(q, auto, side = 'stores') { await this.spend(auto); return SIDES[side](this.env, q); }
 
   // ---- Interest areas: going rates, and real drops in them ----
   async checkArea(id, auto, again) {
@@ -408,16 +431,20 @@ export class Shelf {
     const guide = (await this.s.get(`area:${id}`)) || { at: 0, turn: 0, rates: {}, finds: [] };
     // again repeats one phrase, to fill in what an earlier search didn't save. It doesn't use up a turn.
     const q = area.finds.includes(again) ? again : area.finds[guide.turn % area.finds.length];
+    // Amazon takes every other turn, and each phrase gets both in time. One Amazon has nothing for is left to the stores.
+    const n = area.finds.length;
+    const side = !again && !guide.bare?.includes(q) && (guide.turn + (n % 2 ? 0 : Math.floor(guide.turn / n))) % 2 ? 'amazon' : 'stores';
     guide.turn += q === again ? 0 : 1;
     guide.at = Date.now();
     await this.s.put(`area:${id}`, guide);
     let found;
-    try { found = await this.search(q, auto); } catch (e) {
+    try { found = await this.search(q, auto, side); } catch (e) {
       // Nothing was found out, so this one keeps its place in line.
       await this.s.put(`area:${id}`, { ...guide, at: again ? guide.at : 0, turn: guide.turn - (again ? 0 : 1) });
       throw e;
     }
     const rows = found.filter((r) => !r.used && !isUsed(r.title) && worthy(r, c) && compare(q, r.title) && !skipped(r.title, area));
+    if (side === 'amazon' && !rows.length) guide.bare = [...new Set([q, ...(guide.bare || [])])].slice(0, 12);
     const seen = (await this.s.get(`seen:${id}`)) || {};
     const now = Date.now();
     const finds = guide.finds.filter((f) => now - f.at < 9 * DAY && !rows.some((r) => r.id === f.id));
@@ -433,7 +460,8 @@ export class Shelf {
     const mid = rows.length >= 3 ? median(rows.map((r) => r.price)) : null;
     // Well-reviewed ones that don't cost more than usual: a sensible place to start.
     guide.picks = { ...known(Object.entries(guide.picks || {}).filter(([f]) => area.finds.includes(f))), ...(mid ? { [q]: { at: now, rows: believable(rows).filter((r) => r.rating >= 4.3 && r.reviews >= 50 && r.price <= mid * 1.1).sort((a, b) => b.rating * Math.log10(b.reviews) - a.rating * Math.log10(a.reviews)).slice(0, 4).map(({ title, price: p, store, link, rating, reviews }) => ({ title, price: p, store, link, rating, reviews })) } } : {}) };
-    if (mid) guide.rates = known(area.finds.map((f) => [f, f === q ? note(guide.rates[f] || [], this.day(zone), mid, 40) : guide.rates[f] || []]));
+    // The usual price is followed at the same place each time, so it doesn't jump about.
+    if (mid && (side === 'stores' || !guide.rates[q]?.length)) guide.rates = known(area.finds.map((f) => [f, f === q ? note(guide.rates[f] || [], this.day(zone), mid, 40) : guide.rates[f] || []]));
     await this.s.put(`area:${id}`, guide);
     await this.s.put(`seen:${id}`, known(Object.entries(seen).sort((a, b) => b[1][1] - a[1][1]).slice(0, 400)));
   }
@@ -528,7 +556,7 @@ export class Shelf {
     const fresh = [];
     const fare = fareFeed(config.flights.from);
     // Each category feed is read about every six hours.
-    const topics = TOPIC_FEEDS.filter((f) => areasFor(f.about, config.interests).length);
+    const topics = TOPIC_FEEDS.filter((f) => f.always || areasFor(f.about, config.interests).length);
     const before6 = (await this.s.get('feeds')) || {};
     const now6 = topics.filter((f) => !(now - (before6[f.id]?.at || 0) < 5 * HOUR));
     for (const f of topics) if (!now6.includes(f)) status[f.id] = before6[f.id];
@@ -551,7 +579,7 @@ export class Shelf {
     await this.s.put('posts', [...before.values()].filter((p) => now - p.at < 6 * DAY).sort((a, b) => b.at - a.at).slice(0, 520));
     await this.s.put('feeds', status);
     await this.s.put('feedsAt', now);
-    await this.s.put('feedsV', 3);
+    await this.s.put('feedsV', 4);
     // Only single products are worth a notification.
     const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && tidyPost(p, config.brands)?.sale === false && goodBrand(p.title, config.brands).ok && this.areasOf(p, config.interests).length);
     const last = (await this.s.get('dealtold')) || 0;
@@ -753,7 +781,8 @@ export class Shelf {
     const later = (await this.s.get('later')) || {};
     const add = (key, last, every, run) => { if (later[key] > now) return; const due = (now - (last || 0)) / every; if (due >= 1) jobs.push({ due: last ? due : 1000 + due / 1e6, key, run }); };
     for (const i of await this.all('item')) {
-      if (i.wide) add(`i${i.id}`, i.searched, this.itemHours(i, (await this.s.get(`hist:${i.id}`)) || [], now) * HOUR, () => this.checkItem(i.id, true));
+      // A new item's first Amazon check comes right after its first store check.
+      if (i.wide) add(`i${i.id}`, i.searched && !i.sides?.amazon ? 0 : i.searched, this.itemHours(i, (await this.s.get(`hist:${i.id}`)) || [], now) * HOUR, () => this.checkItem(i.id, true));
       if (i.like) add(`l${i.id}`, i.liked, 7 * DAY, () => this.checkRivals(i.id, true));
     }
     for (const r of await this.all('route')) if (r.out > today) add(`r${r.id}`, r.searched, routeHours(r, now) * HOUR, () => this.checkRoute(r.id, true));
@@ -768,7 +797,7 @@ export class Shelf {
     try {
       await this.readFeeds();
       // Reading a store's page is free, so each linked item is read once a day.
-      const pages = (await this.all('item')).filter((i) => i.url && now - (i.paged || 0) > 20 * HOUR).sort((a, b) => (a.paged || 0) - (b.paged || 0)).slice(0, 5);
+      const pages = (await this.all('item')).filter((i) => i.url && !amazonLink(i.url) && now - (i.paged || 0) > 20 * HOUR).sort((a, b) => (a.paged || 0) - (b.paged || 0)).slice(0, 5);
       for (const i of pages) await this.readStore(i.id);
       // Two brand stores each time, longest wait first. Also free.
       const c = await this.config();
@@ -832,7 +861,7 @@ export class Shelf {
       now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals, taste, c, now).slice(0, 320),
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
       fares: posts.filter((p) => p.from === 'fd' && !hidden.has(p.id)).map(({ from, seller: _s, topics: _p, sure: _q, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
-      alerts: (await this.s.get('alerts')) || [], budget, stores, every: known([...(await this.pace())].map(([id, d]) => [id, Math.round(d * 10) / 10])), feeds: (await this.s.get('feedsV')) === 3 ? Object.values((await this.s.get('feeds')) || {}) : [],
+      alerts: (await this.s.get('alerts')) || [], budget, stores, every: known([...(await this.pace())].map(([id, d]) => [id, Math.round(d * 10) / 10])), feeds: (await this.s.get('feedsV')) === 4 ? Object.values((await this.s.get('feeds')) || {}) : [],
       ready: { search: !!this.env.SERPAPI_KEY, push: ((await this.s.get('subs')) || []).length > 0 }, ticked: (await this.s.get('ticked')) || null, trouble: (await this.s.get('trouble')) || null, toStart: (await this.waiting()).length, dropped: allPosts.length - fairPosts.length, unbranded: deals.filter((d) => d.plain).length, enough: ENOUGH,
     };
   }

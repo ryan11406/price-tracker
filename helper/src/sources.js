@@ -18,7 +18,7 @@ export const webLink = (v) => { try { const u = new URL(v); return ['https:', 'h
 // ---- SerpApi ----
 async function serp(env, params) {
   if (!env.SERPAPI_KEY) throw new Problem(503, 'Add the SERPAPI_KEY secret in Cloudflare to search stores and flights.');
-  const res = await fetch(`https://serpapi.com/search.json?${new URLSearchParams({ gl: 'us', hl: 'en', ...params, api_key: env.SERPAPI_KEY })}`, { signal: AbortSignal.timeout(60000) }).catch(() => null);
+  const res = await fetch(`https://serpapi.com/search.json?${new URLSearchParams({ ...(params.engine.startsWith('google') ? { gl: 'us', hl: 'en' } : {}), ...params, api_key: env.SERPAPI_KEY })}`, { signal: AbortSignal.timeout(60000) }).catch(() => null);
   if (!res) throw new Problem(504, 'The price search took too long. Try again.');
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) throw new Problem(502, 'SerpApi didn’t accept the key. Check SERPAPI_KEY in Cloudflare.');
@@ -45,6 +45,33 @@ export async function shopping(env, q) {
     id: String(r.product_id || `${r.source}|${r.title}`), title: plainText(r.title).slice(0, 200), price: money(r.extracted_price ?? r.price), was: money(r.extracted_old_price ?? r.old_price),
     store: plainText(r.source).slice(0, 60), link: webLink(r.link) || webLink(r.product_link), rating: Number(r.rating) || null, reviews: Number(r.reviews) || 0, used: !!r.second_hand_condition, image: imageLink(r.thumbnail || r.serpapi_thumbnail),
   })).filter((r) => { const key = `${r.id}|${r.store}`; if (!r.title || !r.price || !r.link || seen.has(key)) return false; seen.add(key); return true; });
+}
+
+// Amazon mostly stays out of Google Shopping in the US, so it's searched directly. This asks only for things Amazon itself
+// sells, never its marketplace sellers, and the links open Amazon's own offer.
+const AMAZON = 'ATVPDKIKX0DER';
+export async function amazon(env, q) {
+  const data = await serp(env, { engine: 'amazon', k: q, amazon_domain: 'amazon.com', language: 'en_US', emi: AMAZON });
+  const seen = new Set();
+  return (data.organic_results || []).map((r) => {
+    const asin = /^[A-Z0-9]{10}$/.test(r.asin || '') ? r.asin : null;
+    const title = plainText(r.title);
+    const brand = plainText(r.brand);
+    return {
+      id: `amz-${asin}`, asin, title: (brand && !title.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${title}` : title).slice(0, 200), price: money(r.extracted_price ?? r.price), was: money(r.extracted_old_price ?? r.old_price),
+      store: 'Amazon', link: `https://www.amazon.com/dp/${asin}?smid=${AMAZON}`, rating: Number(r.rating) || null, reviews: Number(r.reviews) || 0, used: false, image: imageLink(r.thumbnail),
+    };
+  }).filter((r) => r.asin && r.title && r.price && !seen.has(r.asin) && seen.add(r.asin));
+}
+// Amazon turns away automated readers, but its links say which product it is.
+export function amazonLink(link) {
+  let u;
+  try { u = new URL(link); } catch { return null; }
+  if (!/(?:^|\.)amazon\.com$/i.test(u.hostname)) return null;
+  const asin = /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:[/?]|$)/i.exec(u.pathname + '/')?.[1]?.toUpperCase() || null;
+  let name = '';
+  try { name = decodeURIComponent(/^\/([^/]+)\/dp\//i.exec(u.pathname)?.[1] || '').replace(/-+/g, ' ').trim(); } catch { /* no name in it */ }
+  return { asin, name };
 }
 
 export const LENGTHS = { weekend: 1, week: 2, two: 3 };
@@ -173,6 +200,7 @@ export const TOPIC_FEEDS = [
   topic('parts', 'PC parts', '/c93/Computers/Upgrades-Components/', 'graphics card', false), topic('drives', 'drives', '/c56/Computers/Storage/Hard-Drives/', 'nvme', false),
   topic('gym', 'exercise', '/c655/Sports-Fitness/Exercise-Equipment/', 'dumbbell'), topic('cook', 'kitchen', '/c201/Home-Garden/Kitchen/', 'cookware', false),
   topic('camp', 'camping', '/c298/Sports-Fitness/Camping-Outdoors/', 'fishing flashlight pocket knife', false), topic('hunt', 'hunting gear', '/c704/Sports-Fitness/Camping-Outdoors/Hunting-Gear/', 'holster ammo pocket knife', false),
+  { id: 'dt-amz', name: 'DealNews, Amazon', link: 'https://www.dealnews.com/s313/Amazon/?rss=1', always: true },
   topic('sport', 'sports', '/c211/Sports-Fitness/', 'golf fishing dumbbell', false),
 ];
 

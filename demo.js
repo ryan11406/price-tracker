@@ -10,7 +10,7 @@ export function sampleState() {
   const now = Date.now();
   const offer = (store, price, hours = 3, more = {}) => ({ title: 'Sample listing', store, price, link, known: true, at: now - hours * HOUR_MS, ...more });
   const other = (title, store, price, rating, reviews) => ({ title, store, price, rating, reviews, link, brand: null, at: now - 30 * HOUR_MS });
-  const item = (id, name, area, price, history, verdict, offers, similar, more = {}) => ({ id, name, area, price, history, verdict, offers, unsure: [], similar, added: now, url: null, like: 'golf balls', target: null, used: false, quiet: false, wide: true, searched: now, pic: true, ...more });
+  const item = (id, name, area, price, history, verdict, offers, similar, more = {}) => ({ id, name, area, price, history, verdict, offers, unsure: [], similar, added: now, url: null, like: 'golf balls', target: null, used: false, quiet: false, wide: true, searched: now, sides: { stores: { at: now }, amazon: { at: now - 26 * HOUR_MS } }, pic: true, ...more });
   const trip = (code, name, country, price, out, len, stops, minutes, airline, verdict = { good: false, why: 'usual', text: 'About the usual price', usual: price, seen: 9 }) => ({ code, name, country, price, out: inDays(out), back: inDays(out + len), stops, minutes, airline, link, length: 'week', pic: true, verdict });
   const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, badge: null, pic: true, worth: 1, about: 'A short description from the deal post shows here, so you know what it is before you open it.', find: null, like: false, why: null, terms: null, sale: false, ...more });
   return {

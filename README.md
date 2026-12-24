@@ -14,6 +14,8 @@ A price turns green only when it's at your target or really low against prices t
 
 Searches are paced to the plan's renewal date. Items, followed flights and trips come first, then interests share the rest by how much they're liked and how often their searches find something. Steady prices are checked less, and moving ones daily. Deal feeds and brand stores cost no searches, so they are read more often. Opening the app never uses a search.
 
+Amazon mostly stays out of Google Shopping in the US, so items and interests take turns between the two. That covers both without extra searches. Only what Amazon sells itself counts, never its marketplace sellers.
+
 - Setup: [SETUP.md](SETUP.md)
 - `setup.json` is a locked copy of the owner's interests and airports. Only their setup code opens it. `tools/seal-setup.mjs` makes it.
 - Tests: `npm test`
@@ -23,4 +25,4 @@ Searches are paced to the plan's renewal date. Items, followed flights and trips
 App files: `app.js` start-up and helper calls, `screens.js` Deals, Items and Flights, `settings.js`, `ui.js` shared pieces, `chart.js`, `demo.js` sample data.
 Helper files: `shelf.js` storage, schedule and alerts, `posts.js` turns deal posts into products, `match.js` what counts as the same item and a good price, `trust.js` which stores count, `brands.js` which brands are worth recommending, `sources.js` where prices come from, `push.js` notifications.
 
-Prices: Google Shopping, Google Flights and Google Travel through [SerpApi](https://serpapi.com), stores' own product pages, some brands' own published product lists (`BRAND_STORES` in `sources.js`), and the public feeds of [DealNews](https://www.dealnews.com/rss/) and its categories, [9to5Toys](https://9to5toys.com) and [The Flight Deal](https://www.theflightdeal.com). gun.deals and [Dappered](https://dappered.com) are read only if an interest asks for them. Stores that turn away automated readers are left alone.
+Prices: Google Shopping, Amazon, Google Flights and Google Travel through [SerpApi](https://serpapi.com), stores' own product pages, some brands' own published product lists (`BRAND_STORES` in `sources.js`), and the public feeds of [DealNews](https://www.dealnews.com/rss/) and its categories, [9to5Toys](https://9to5toys.com) and [The Flight Deal](https://www.theflightdeal.com). gun.deals and [Dappered](https://dappered.com) are read only if an interest asks for them. Stores that turn away automated readers are left alone.

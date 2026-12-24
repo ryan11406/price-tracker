@@ -166,6 +166,8 @@ test('interest areas: a drop this app saw is told apart from a store’s own cla
     await call(env, '/config', { body: { interests: [{ id: 'golf', name: 'Golf', words: ['golf'], finds: ['golf balls dozen'] }] } });
     await env.shelf.checkArea('golf');
     price = 70;
+    // Amazon's turn, then the stores again.
+    await env.shelf.checkArea('golf');
     await env.shelf.checkArea('golf');
     const { deals, rates } = (await call(env, '/state')).data;
     assert.deepEqual(deals.map((d) => [d.price, d.was, d.proof]).sort((a, b) => a[0] - b[0]), [[20, 40, 'store'], [70, 100, 'seen']]);
@@ -467,5 +469,63 @@ test('just say it: clear names are tracked at once, vague ones give choices, and
     assert.equal(asked.length, before, 'picking one uses the results it already has');
     assert.deepEqual((await call(env, '/find', { body: { q: 'xyzzy gizmo' } })).data.choices, []);
     assert.equal((await call(env, '/find', { body: { q: 'a' } })).status, 400);
+  });
+});
+
+const amz = (...rows) => ({ organic_results: rows.map(([asin, title, price, more = {}]) => ({ asin, title, price: `$${price}`, extracted_price: price, link: 'https://www.amazon.com/sspa/click?x', thumbnail: 'https://m.media-amazon.com/images/I/a.jpg', rating: 4.7, reviews: 900, ...more })) });
+test('Amazon takes turns with the other stores, counts only what Amazon sells, and costs no extra searches', async () => {
+  const env = makeEnv();
+  let store = 249;
+  const start = noon() + DAY;
+  await online([['engine=amazon', () => amz(['B0AAAAAAA1', 'AirPods Pro 3 Wireless Earbuds', 199, { brand: 'Apple' }], ['B0AAAAAAA2', 'Apple AirPods Pro 2', 149], ['B0AAAAAAA3', 'Silicone Case for AirPods Pro 3', 9])], ['google_shopping', () => shop(['Apple AirPods Pro 3', store, 'Best Buy'])], ['dealnews', rss()]], async (asked) => {
+    const turns = () => asked.filter((a) => a.url.includes('serpapi.com/search')).map((a) => new URL(a.url).searchParams.get('engine'));
+    await call(env, '/config', { body: { interests: [] } });
+    const { data } = await at(start, () => call(env, '/find', { body: { q: 'Apple AirPods Pro 3' } }));
+    const id = data.id;
+    assert.equal(data.items[0].price, 249);
+    await at(start + 3 * 3600000, () => env.shelf.tick(Date.now()));
+    assert.deepEqual(turns().slice(0, 2), ['google_shopping', 'amazon'], 'a new item gets its Amazon check within hours');
+    const said = new URL(asked.find((a) => a.url.includes('engine=amazon')).url).searchParams;
+    assert.deepEqual([said.get('emi'), said.get('k'), said.has('gl')], ['ATVPDKIKX0DER', 'Apple AirPods Pro 3', false]);
+    let item = (await at(start + 4 * 3600000, () => call(env, '/state'))).data.items[0];
+    assert.deepEqual(item.offers.map((o) => [o.store, o.price]), [['Amazon', 199], ['Best Buy', 249]]);
+    assert.equal(item.offers[0].link, 'https://www.amazon.com/dp/B0AAAAAAA1?smid=ATVPDKIKX0DER');
+    store = 229;
+    for (let d = 1; d < 9; d++) for (let h = 0; h < 8; h++) await at(start + d * DAY + h * 3 * 3600000, () => env.shelf.tick(Date.now()));
+    const checks = turns().filter((_, i) => i > 1);
+    const both = [checks.filter((e) => e === 'amazon').length, checks.filter((e) => e === 'google_shopping').length];
+    assert.ok(both[0] >= 2 && both[1] >= 2 && both[0] + both[1] <= 10, both.join());
+    item = (await at(start + 9 * DAY, () => call(env, '/state'))).data.items[0];
+    assert.deepEqual(item.offers.map((o) => [o.store, o.price]), [['Amazon', 199], ['Best Buy', 229]]);
+    assert.ok(id === item.id);
+  });
+});
+
+test('trouble at Amazon never holds up the other stores, and one with nothing is asked less', async () => {
+  const env = makeEnv();
+  let down = true;
+  await online([['engine=amazon', () => (down ? new Response('{}', { status: 500 }) : { organic_results: [] })], ['google_shopping', shop(['Benchmade Bugout 535', 180, 'BladeHQ'])], ['dealnews', rss()]], async () => {
+    await call(env, '/config', { body: { interests: [] } });
+    const { data } = await call(env, '/items', { body: { name: 'Benchmade Bugout 535', like: '' } });
+    await call(env, `/items/${data.id}/check`, { body: {} });
+    await assert.rejects(env.shelf.checkItem(data.id));
+    const item = () => env.map.get(`item:${data.id}`);
+    assert.equal(item().price, 180, 'the price it had stays');
+    assert.ok(item().sides.amazon.at);
+    down = false;
+    assert.equal(env.shelf.nextSide({ ...item(), sides: { stores: { at: Date.now() - DAY }, amazon: { at: Date.now() - 3 * DAY, miss: 2 } } }), 'stores');
+    assert.equal(env.shelf.nextSide({ ...item(), sides: { stores: { at: Date.now() - DAY }, amazon: { at: Date.now() - 9 * DAY, miss: 2 } } }), 'amazon');
+  });
+});
+
+test('Amazon links are understood without reading the page', async () => {
+  const env = makeEnv();
+  await online([], async (asked) => {
+    const got = (await call(env, '/page', { body: { url: 'https://www.amazon.com/Apple-AirPods-Pro-3/dp/B0AAAAAAA1/ref=sr_1_1' } })).data;
+    assert.deepEqual([got.title, got.store, got.known, got.price], ['Apple AirPods Pro 3', 'Amazon', true, null]);
+    assert.equal((await call(env, '/page', { body: { url: 'https://www.amazon.com/dp/B0AAAAAAA1' } })).data.title, null);
+    const { data } = await call(env, '/items', { body: { name: 'Apple AirPods Pro 3', url: 'https://www.amazon.com/dp/B0AAAAAAA1', wide: false } });
+    assert.equal(data.items[0].wide, true);
+    assert.equal(asked.length, 0);
   });
 });

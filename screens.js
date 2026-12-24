@@ -292,6 +292,7 @@ export function openItem(id) {
     historyPart(i),
     heading('Where to buy'),
     i.offers.length ? i.offers.map((o) => offerRow(o)) : el('p', { className: 'small' }, i.missed && !i.unsure.length ? 'No store listing matched the full name. Try a shorter one, like brand and model only.' : i.unsure.length ? 'Only stores Haggle doesn’t vouch for had it.' : 'Not checked yet.'),
+    !i.wide ? null : el('p', { className: 'small' }, i.sides?.amazon?.at ? `Amazon last checked ${ago(i.sides.amazon.at)}. It takes turns with other stores, and only counts what Amazon sells itself.` : 'Amazon gets checked next, within a few hours.'),
     i.pageNote ? el('p', { className: 'small' }, `Your link: ${i.pageNote}`) : null,
     i.similar.length || i.like ? heading('Similar options') : null,
     i.similar.length ? i.similar.map((o) => offerRow(o, true)) : i.like ? el('p', { className: 'small' }, `Searches for “${i.like}” about once a week, and shows only good brands at trusted stores.`) : null,
@@ -343,7 +344,7 @@ async function trackSaid(said) {
   if (isLink(v)) {
     let found = {};
     try { found = await app.api('/page', { url: v }); } catch (e) { found = { warning: `${e.message} Type the item’s name and Haggle will look for it across stores instead.` }; }
-    addItem({ ...found, name: found.title || ' ', url: v, warning: found.known === false ? `Haggle doesn’t know ${found.store}. Make sure it’s a real store before you buy there.` : found.warning || (found.price ? null : 'No price could be read from that page, so Haggle will look across stores by name.') });
+    addItem({ ...found, name: found.title || ' ', url: v, warning: found.warning && found.store === 'Amazon' ? found.warning : found.known === false ? `Haggle doesn’t know ${found.store}. Make sure it’s a real store before you buy there.` : found.warning || (found.price ? null : 'No price could be read from that page, so Haggle will look across stores by name.') });
     return;
   }
   const got = await send('/find', { q: v });

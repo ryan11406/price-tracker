@@ -25,6 +25,8 @@ export async function online(answers, run) {
   globalThis.fetch = async (url, init) => {
     url = String(url); asked.push({ url, init });
     for (const [part, reply] of answers) if (url.includes(part)) { const r = typeof reply === 'function' ? await reply(new URL(url), init) : reply; return r instanceof Response ? r : typeof r === 'string' ? new Response(r, { headers: { 'Content-Type': 'text/html' } }) : Response.json(r); }
+    // Amazon has nothing unless a test says so.
+    if (/engine=amazon\b/.test(url)) return Response.json({ organic_results: [] });
     return new Response('no', { status: 404 });
   };
   try { return await run(asked); } finally { globalThis.fetch = real; }
