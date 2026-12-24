@@ -37,13 +37,13 @@ const dealRow = (d) => label({ title: d.title, price: d.price, tag: d.price ? nu
 // ---- Deals ----
 // Says what was looked at and why nothing is showing, so an empty screen is never a mystery.
 function emptyDeals(s) {
-  if (app.looking) return panel('Looking for deals…', 'Reading the latest deal posts. This takes a few seconds.');
+  if (app.looking) return null;
   const look = btn(s.feeds.length ? 'Look again' : 'Look for deals now', () => run(look, () => send('/feeds', {})), 'quiet');
   if (!s.feeds.length) return panel('Not checked yet', 'Haggle reads the latest deal posts every three hours. You can also look now, which is free.', look);
   const read = s.feeds.filter((f) => f.ok);
   if (!read.length) return panel('Couldn’t read any deal sites', 'They may be busy or turning the helper away. Settings, under Searches, shows what each one said.', look);
   const others = s.deals.length;
-  return panel(view.area === 'mine' ? 'No matches in your interests yet' : 'Nothing here yet', others && view.area !== 'all' ? `Haggle has ${others} other recent deals under Everything. Store searches for your interests take turns over the first few days.` : 'Store searches for your interests take turns over the first few days.', others && view.area !== 'all' ? btn('Show everything', () => { view.area = 'all'; app.redraw(); }, 'quiet') : null, look);
+  return panel(view.area === 'mine' ? 'No matches in your interests yet' : 'Nothing here yet', others && view.area !== 'all' ? `Haggle has ${others} other recent ${others === 1 ? 'deal' : 'deals'} under Everything. Each interest is searched again about every ${s.budget.areaDays} days.` : `Each interest is searched again about every ${s.budget.areaDays} days, and deal posts are read every three hours.`, others && view.area !== 'all' ? btn('Show everything', () => { view.area = 'all'; app.redraw(); }, 'quiet') : null, look);
 }
 export function drawDeals() {
   const s = app.state;
@@ -57,6 +57,7 @@ export function drawDeals() {
   return [
     headerBar('Deals', btn(fresh ? `Alerts (${fresh})` : 'Alerts', openAlerts, 'quiet slim')),
     ...(best.length ? [heading('Good prices right now', 'From what you track'), list(best.slice(0, 6))] : []),
+    app.looking ? panel('Setting up for the first time', app.looking.of ? `Searching stores for each of your interests, ${app.looking.of - s.toStart} of ${app.looking.of} done. You can leave this open for a minute or two.` : 'Reading the latest deal posts…', app.looking.of ? el('p', { className: 'small' }, 'This happens once. After this, updates run on a schedule, and opening the app never uses a search.') : null) : null,
     heading('Found for you'),
     el('div', { className: 'chips', role: 'group', ariaLabel: 'Show deals for' }, pick('mine', 'My interests'), s.config.interests.map((a) => pick(a.id, a.name)), pick('all', 'Everything')),
     rates.length ? el('div', { className: 'panel' }, el('h2', 'Going rates'), rates.map((r) => {

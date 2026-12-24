@@ -101,6 +101,7 @@ export class Shelf {
       case 'POST /routes/:id/check': await this.manual(() => this.checkRoute(id)); return this.state();
       case 'DELETE /routes/:id': await this.drop('route', id); return this.state();
       case 'POST /trips': await this.manual(async () => this.checkTrips(text(body.length, 10) in LENGTHS ? body.length : (await this.config()).flights.lengths[0])); return this.state();
+      case 'POST /start': await this.firstRound(); return this.state();
       case 'POST /feeds': await this.readFeeds(); return this.state();
       case 'POST /hide': await this.s.put('hidden', [text(body.id, 300), ...((await this.s.get('hidden')) || [])].slice(0, 400)); return this.state();
       case 'POST /act': return this.act(body);
@@ -330,7 +331,13 @@ export class Shelf {
     guide.turn += 1;
     guide.at = Date.now();
     await this.s.put(`area:${id}`, guide);
-    const rows = (await this.search(q, auto)).filter((r) => !r.used && !isUsed(r.title) && worthy(r, c) && compare(q, r.title) && !skipped(r.title, area));
+    let found;
+    try { found = await this.search(q, auto); } catch (e) {
+      // Nothing was found out, so this one keeps its place in line.
+      await this.s.put(`area:${id}`, { ...guide, at: 0, turn: guide.turn - 1 });
+      throw e;
+    }
+    const rows = found.filter((r) => !r.used && !isUsed(r.title) && worthy(r, c) && compare(q, r.title) && !skipped(r.title, area));
     const seen = (await this.s.get(`seen:${id}`)) || {};
     const now = Date.now();
     const finds = guide.finds.filter((f) => now - f.at < 9 * DAY && !rows.some((r) => r.id === f.id));
@@ -555,6 +562,30 @@ export class Shelf {
     if (gone.size) await this.s.put('subs', ((await this.s.get('subs')) || []).filter((x) => !gone.has(x.endpoint)));
   }
 
+  // ---- The first round ----
+  // Runs once, when a new helper has nothing yet: each interest and trip length is searched one time, a few per call.
+  // Once it's finished it never runs again, however often the app is opened. Everything after that is the schedule's job.
+  async waiting() {
+    if (!this.env.SERPAPI_KEY || (await this.s.get('started'))) return [];
+    const c = await this.config();
+    const list = [];
+    if (c.flights.from) for (const l of c.flights.lengths) if (!(await this.s.get(`trips:${l}`))) list.push(() => this.checkTrips(l));
+    for (const a of c.interests) if (a.finds.length && !(await this.s.get(`area:${a.id}`))?.at) list.push(() => this.checkArea(a.id));
+    return list;
+  }
+  async firstRound() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const used = (await this.s.get('firstUsed')) || 0;
+      const list = used < 25 ? await this.waiting() : [];
+      await this.manual(async () => {
+        for (const go of list.slice(0, 3)) { await this.s.put('firstUsed', ((await this.s.get('firstUsed')) || 0) + 1); await go(); }
+      });
+      if (list.length <= 3) await this.s.put('started', Date.now());
+    } finally { this.busy = false; }
+  }
+
   // ---- The schedule ----
   // Every search that could run, with how long it has waited against how often it should.
   async jobs(now = Date.now()) {
@@ -642,13 +673,13 @@ export class Shelf {
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
       fares: posts.filter((p) => p.from === 'fd').map(({ from, seller: _s, topics: _p, ...p }) => ({ ...p, local: !!city.local })),
       alerts: (await this.s.get('alerts')) || [], budget: { ...budget, areaDays: Math.round(this.areaEvery(c, budget)) }, feeds: Object.values((await this.s.get('feeds')) || {}),
-      ready: { search: !!this.env.SERPAPI_KEY, push: ((await this.s.get('subs')) || []).length > 0 }, ticked: (await this.s.get('ticked')) || null, trouble: (await this.s.get('trouble')) || null, dropped: allPosts.length - fairPosts.length, unbranded: deals.filter((d) => d.plain).length, enough: ENOUGH,
+      ready: { search: !!this.env.SERPAPI_KEY, push: ((await this.s.get('subs')) || []).length > 0 }, ticked: (await this.s.get('ticked')) || null, trouble: (await this.s.get('trouble')) || null, toStart: (await this.waiting()).length, dropped: allPosts.length - fairPosts.length, unbranded: deals.filter((d) => d.plain).length, enough: ENOUGH,
     };
   }
 
   // ---- Backup. Notification keys and addresses stay here. ----
   async dump() {
-    const skip = /^(vapid|subs|queue|guess:|budget|feeds|posts|trouble|later|ticked)/;
+    const skip = /^(vapid|subs|queue|guess:|budget|feeds|posts|trouble|later|ticked|started|firstUsed)/;
     return { app: 'haggle', v: 1, at: Date.now(), data: [...(await this.s.list()).entries()].filter(([k]) => !skip.test(k)) };
   }
   async load(box) {

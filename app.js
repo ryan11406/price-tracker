@@ -54,12 +54,17 @@ const app = {
     if (blank && app.state.ready.search) findTrips().catch(() => {});
     return app.state.config.interests.length;
   },
-  // The first time, don't wait for the schedule: read the deal posts right away.
+  // Only the very first time: read the deal posts (free), then search each interest once. The helper remembers it's
+  // done, so opening the app again never searches anything. After this, everything runs on the schedule.
   async firstLook() {
-    if (app.sample || !app.state || app.state.feeds.length || app.looking) return;
-    app.looking = true;
-    app.redraw();
-    try { app.state = await callHelper('/feeds', {}); } catch { /* the button on the Deals screen tries again */ } finally { app.looking = false; app.redraw(); }
+    if (app.sample || !app.state || app.looking || (app.state.feeds.length && !app.state.toStart)) return;
+    app.looking = { of: app.state.toStart || 0 };
+    const show = () => { if (['deals', 'flights'].includes(tab) && !document.activeElement?.matches('input, select, textarea')) app.redraw(); };
+    show();
+    try {
+      if (!app.state.feeds.length) { app.state = await callHelper('/feeds', {}); app.looking.of = app.state.toStart || 0; show(); }
+      for (let n = 0; app.state.toStart && n < 12; n++) { const before = app.state.toStart; app.state = await callHelper('/start', {}); show(); if (app.state.toStart >= before) break; }
+    } catch (e) { toast(e.message); } finally { app.looking = null; show(); }
   },
   async refresh() {
     try { app.state = await app.api('/state'); offline = ''; } catch (e) { offline = e.message; if (!app.state) throw e; }

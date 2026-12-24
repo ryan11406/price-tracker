@@ -14,7 +14,7 @@ export function sampleState() {
   const trip = (code, name, country, price, out, len, stops, minutes, airline, verdict = { good: false, why: 'usual', text: 'About the usual price', usual: price, seen: 9 }) => ({ code, name, country, price, out: inDays(out), back: inDays(out + len), stops, minutes, airline, link, length: 'week', verdict });
   const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, like: false, why: null, ...more });
   return {
-    now, enough: 4, ticked: now - 2 * HOUR_MS, trouble: null, dropped: 3, unbranded: 1, ready: { search: true, push: false },
+    now, enough: 4, ticked: now - 2 * HOUR_MS, trouble: null, toStart: 0, dropped: 3, unbranded: 1, ready: { search: true, push: false },
     config: {
       interests: [
         { id: 'golf', name: 'Golf', words: ['golf', 'titleist', 'callaway', 'taylormade', 'rangefinder', 'putter', 'wedge'], finds: ['golf balls dozen', 'golf rangefinder'], skip: [], level: 0, extra: null },

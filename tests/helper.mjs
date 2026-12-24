@@ -309,3 +309,24 @@ test('only good brands are recommended, but what you track yourself is never blo
     assert.equal(data.deals.length, 2);
   });
 });
+
+test('the first round searches each interest once, then never again however often the app opens', async () => {
+  const env = makeEnv();
+  const asked = [];
+  let broken = true;
+  await online([['google_shopping', (u) => { if (broken) return new Response('{"error":"x"}', { status: 500 }); asked.push(u.searchParams.get('q')); return shop(['Titleist Golf Balls', 40, 'Walmart']); }], ['google_travel_explore', () => { asked.push('trips'); return { destinations: [] }; }]], async () => {
+    await call(env, '/config', { body: { flights: { from: 'JFK' }, interests: Array.from({ length: 7 }, (_, i) => ({ id: `a${i}`, name: `A${i}`, words: ['x'], finds: [`thing ${i}`, `other ${i}`] })) } });
+    assert.equal((await call(env, '/state')).data.toStart, 8);
+    assert.equal((await call(env, '/start', { body: {} })).status, 502);
+    assert.equal((await call(env, '/state')).data.toStart, 7, 'a failed search keeps its place');
+    broken = false;
+    for (let i = 0; i < 6; i++) await call(env, '/start', { body: {} });
+    assert.deepEqual(asked.sort(), ['thing 0', 'thing 1', 'thing 2', 'thing 3', 'thing 4', 'thing 5', 'thing 6', 'trips']);
+    for (let i = 0; i < 20; i++) await call(env, '/state');
+    await call(env, '/config', { body: { interests: [{ id: 'new', name: 'New', words: ['y'], finds: ['new thing'] }] } });
+    await call(env, '/start', { body: {} });
+    assert.equal(asked.length, 8);
+    assert.equal((await call(env, '/state')).data.toStart, 0);
+  });
+  assert.equal((await call(makeEnv({ SERPAPI_KEY: undefined }), '/state')).data.toStart, 0);
+});
