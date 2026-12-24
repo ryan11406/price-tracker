@@ -1,8 +1,9 @@
 // Your watch list, its price history, and the schedule that keeps both current.
 // Searches are the scarce part (250 a month free), so they are paced through the month and the most overdue goes first.
 import { Problem, account, shopping, explore, flights, page, publicPage, picture, feed, fareFeed, sourceName, DEAL_FEEDS, TOPIC_FEEDS, EXTRA_FEEDS, BRAND_STORES, storeList, LENGTHS, VIBES, webLink } from './sources.js';
-import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, telling, dealWorth, isUsed, ENOUGH } from './match.js';
-import { goodBrand, sameBrand } from './brands.js';
+import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, telling, dealWorth, isUsed, shortName, tokens, ENOUGH } from './match.js';
+import { tidyPost, oncePer } from './posts.js';
+import { goodBrand, sameBrand, brandOf } from './brands.js';
 import { trust, onMarket, plainName } from './trust.js';
 import { makeKeys, send, realEndpoint } from './push.js';
 
@@ -99,6 +100,7 @@ export class Shelf {
       case 'POST /page': { const got = await page(body.url); return { ...got, image: undefined, known: trust(got.store, (await this.config()).stores?.trusted) === 'ok' }; }
       case 'POST /brands': return this.setBrands(body);
       case 'POST /stores': return this.setStores(body);
+      case 'POST /find': return this.find(body);
       case 'POST /items': return this.saveItem(null, body);
       case 'POST /items/:id': return this.saveItem(id, body);
       case 'POST /items/:id/check': await this.checkNow(id); return this.state();
@@ -136,7 +138,8 @@ export class Shelf {
       link = ((await this.s.get('posts')) || []).find((p) => p.id === id)?.image;
       for (const shop of link ? [] : await this.all('shop')) link ||= shop.finds.find((f) => f.id === id)?.image;
       for (const a of link ? [] : (await this.config()).interests) link ||= (await this.s.get(`area:${a.id}`))?.finds.find((f) => f.id === id)?.image;
-    } else if (kind === 'item') link = itemImage(await this.s.get(`item:${id}`));
+    } else if (kind === 'find') link = (await this.s.get('find'))?.rows.find((r) => r.id === id)?.image;
+    else if (kind === 'item') link = itemImage(await this.s.get(`item:${id}`));
     else if (kind === 'trip') { const [length, code] = id.split(':'); link = (await this.s.get(`trips:${length}`))?.rows.find((t) => t.code === code)?.image; }
     if (!link) throw new Problem(404, 'No picture for this one.');
     return link;
@@ -208,7 +211,7 @@ export class Shelf {
     const renamed = old && old.name !== name;
     const item = {
       id: id || id8(), added: Date.now(), offers: [], unsure: [], similar: [], not: [], price: null, ...(old || {}),
-      name, url, like: text(body.like ?? old?.like ?? rivalWords(name), 80), area: text(body.area ?? old?.area, 40) || null,
+      name, url, like: text(body.like ?? old?.like ?? rivalWords(name), 80), area: text(body.area ?? old?.area ?? (old ? '' : areasFor(name, (await this.config()).interests)[0]), 40) || null,
       target: body.target === undefined ? old?.target ?? null : price(body.target), used: !!(body.used ?? old?.used), quiet: !!(body.quiet ?? old?.quiet),
       // Off means: watch only the store you linked.
       wide: url ? !!(body.wide ?? old?.wide ?? true) : true,
@@ -219,7 +222,54 @@ export class Shelf {
     if (old && old.like !== item.like) { item.liked = 0; item.similar = []; }
     await this.s.put(`item:${item.id}`, item);
     if (!old) await this.learn(item.name, item.area ? [item.area] : [], ACTS.track);
+    // Picked from a search that just ran, so its results are used instead of searching again.
+    const found = !old && body.from ? await this.s.get('find') : null;
+    if (found && found.q === text(body.from, 140).toLowerCase() && Date.now() - found.at < DAY) await this.checkItem(item.id, false, found.rows);
     return { id: item.id, ...(await this.state()) };
+  }
+
+  // You say what you want, and this finds it. If the words clearly mean one product it's tracked at once.
+  // If they could mean several, you get the choices. Either way that's one search.
+  async find(body) {
+    let q = text(body.q, 140).replace(/^(?:please\s+)?(?:(?:can you\s+)?(?:track|watch|find|follow|look for|get me)|i(?:'|’)?m looking for|i want(?: to (?:track|buy|get))?)\s+(?:me\s+)?/i, '').replace(/^(?:an?|the|some)\s+/i, '').replace(/[.!?]+$/, '');
+    const cap = /[,\s]+(?:(?:for|at)\s+)?(?:under|below|less than|at most|max|up to)\s+\$?\s?(\d[\d,]*(?:\.\d+)?)(?:\s*(?:dollars|bucks))?$/i.exec(q);
+    if (cap) q = q.slice(0, cap.index);
+    const target = cap ? price(cap[1].replace(/,/g, '')) : null;
+    if (q.length < 3 || !tokens(q).length) throw new Problem(400, 'Say what it is, like AirPods Pro 3.');
+    const already = (await this.all('item')).find((i) => tokens(i.name).join(' ') === tokens(q).join(' '));
+    if (already) return { id: already.id, already: true, ...(await this.state()) };
+    const key = q.toLowerCase();
+    let found = await this.s.get('find');
+    if (!found || found.q !== key || Date.now() - found.at > DAY) {
+      await this.manual(async () => { found = { q: key, at: Date.now(), rows: (await this.search(q, false)).slice(0, 60) }; });
+      await this.s.put('find', found);
+    }
+    const c = await this.config();
+    const rows = found.rows.filter((r) => counts(r.store, c) && (isUsed(q) || (!r.used && !isUsed(r.title))));
+    const same = believable(rows.filter((r) => compare(q, r.title) === 'same'));
+    // One product: everyone agrees on the maker, and the prices are in the same range.
+    const maker = (t) => (brandOf(t, { extra: c.brands?.liked, listing: true }) || '').toLowerCase().replace(/^(?:apple.*|airpods|iphone|ipad|macbook)$/, 'apple');
+    const makers = same.map((r) => maker(r.title));
+    const top = [...new Set(makers)].filter(Boolean).sort((a, b) => makers.filter((m) => m === b).length - makers.filter((m) => m === a).length)[0];
+    const prices = same.map((r) => r.price);
+    const model = tokens(q).length >= 2;
+    if (model && top && makers.filter((m) => m === top).length >= same.length * 0.7 && Math.max(...prices) <= Math.min(...prices) * 2) {
+      // Your words, spelled the way the stores spell them.
+      const spelled = new Map(same.flatMap((r) => r.title.split(/[\s,()]+/)).filter((w) => w !== w.toUpperCase() || /\d/.test(w) || w.length < 4).map((w) => [w.toLowerCase(), w]));
+      const name = q.split(' ').map((w) => spelled.get(w.toLowerCase()) || w).join(' ');
+      return this.saveItem(null, { name: name[0].toUpperCase() + name.slice(1), target, from: key });
+    }
+    const seen = new Set();
+    const choices = [];
+    for (const r of [...same, ...rows.filter((x) => !same.includes(x) && compare(q, x.title))].map((x, i) => [x, (compare(q, x.title) === 'same' ? 0 : 1) + (goodBrand(x.title, c.brands, true).ok ? 0 : 2), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([x]) => x)) {
+      const name = shortName(r.title);
+      const mark = tokens(name).join(' ');
+      if (seen.has(mark)) continue;
+      seen.add(mark);
+      choices.push({ id: r.id, name, price: r.price, store: r.store, rating: r.rating, reviews: r.reviews, pic: !!r.image });
+      if (choices.length >= 10) break;
+    }
+    return { q, from: key, target, choices };
   }
 
   // Moves a wrong match out, and keeps it out.
@@ -306,10 +356,10 @@ export class Shelf {
     await this.settle(item);
   }
 
-  async checkItem(id, auto) {
+  async checkItem(id, auto, ready) {
     const item = await this.s.get(`item:${id}`);
     if (!item) throw new Problem(404, 'That item is gone.');
-    const rows = await this.search(item.name, auto);
+    const rows = ready || await this.search(item.name, auto);
     const now = Date.now();
     item.searched = now;
     const not = new Set(item.not || []);
@@ -502,7 +552,8 @@ export class Shelf {
     await this.s.put('feeds', status);
     await this.s.put('feedsAt', now);
     await this.s.put('feedsV', 3);
-    const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && goodBrand(p.title, config.brands).ok && this.areasOf(p, config.interests).length);
+    // Only single products are worth a notification.
+    const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && tidyPost(p, config.brands)?.sale === false && goodBrand(p.title, config.brands).ok && this.areasOf(p, config.interests).length);
     const last = (await this.s.get('dealtold')) || 0;
     if (config.alerts.deals && mine.length && now - last > 20 * HOUR) {
       await this.s.put('dealtold', now);
@@ -754,19 +805,20 @@ export class Shelf {
       return { unsure: [], ...rest, similar: rest.similar.filter((o) => worthy(o, c)).map((o) => ({ ...o, brand: goodBrand(o.title, c.brands, true).brand })), pic: !!itemImage(i), offers: rest.offers.map(({ image: _i, ...o }) => ({ ...o, known: trust(o.store, c.stores?.trusted) === 'ok' })), history: history.slice(-180), verdict: judge(history, i.price, i.target, today) };
     }).sort((a, b) => b.verdict.good - a.verdict.good || (b.verdict.off || 0) - (a.verdict.off || 0) || b.added - a.added);
     const routes = (await this.all('route')).map(({ told, ...r }) => { const history = hists.get(`hist:${r.id}`) || []; return { ...r, past: r.out <= today, history: history.slice(-180), verdict: this.fareVerdict(r, history, today) }; }).sort((a, b) => a.past - b.past || (a.out < b.out ? -1 : 1));
-    const posts = ((await this.s.get('posts')) || []).filter((p) => !hidden.has(p.id) && !(p.ends && p.ends < Date.now()));
+    const posts = ((await this.s.get('posts')) || []).filter((p) => !(p.ends && p.ends < Date.now()));
     const allPosts = posts.filter((p) => p.from !== 'fd');
     const fairPosts = allPosts.filter((p) => this.fair(p, c));
     const judged = new Map(fairPosts.map((p) => [p.id, goodBrand(p.title, c.brands)]));
-    const deals = fairPosts.filter((p) => !judged.get(p.id).avoided).map(({ text: about, topics: _o, sure, image, ends: _e, chosen, seller, from, was, ...p }) => ({ ...p, ...(was ? { was, proof: 'store' } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, about: about || null, pic: !!image, pick: from === 'dn-hot' || from === 'dn-pick' || !!chosen, badge: { 'dn-pick': 'DealNews editors’ pick', 'dn-hot': 'Popular on DealNews' }[from] || (chosen ? 'DealNews editors’ pick' : null), areas: this.areasOf({ ...p, from, sure }, c.interests) }));
+    const tidied = fairPosts.filter((p) => !judged.get(p.id).avoided).flatMap((p) => { const t = tidyPost(p, c.brands); return t ? [{ ...p, was: undefined, ...t }] : []; });
+    const deals = oncePer(tidied, hidden).map(({ text: about, topics: _o, sure, image, ends: _e, chosen, seller, from, was, ...p }) => ({ ...p, ...(was ? { was } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, about: about || null, pic: !!image, pick: from === 'dn-hot' || from === 'dn-pick' || !!chosen, badge: { 'dn-pick': 'DealNews editors’ pick', 'dn-hot': 'Popular on DealNews' }[from] || (chosen ? 'DealNews editors’ pick' : null), areas: this.areasOf({ ...p, from, sure }, c.interests) }));
     const shops = new Map((await this.all('shop')).map((x) => [x.host, x]));
     const stores = this.stores(c).map((x) => ({ host: x.host, name: x.name, own: !!x.own, at: shops.get(x.host)?.at || null, note: shops.get(x.host)?.note || null, areas: x.areas }));
-    for (const x of this.stores(c)) for (const f of shops.get(x.host)?.finds || []) if (!hidden.has(f.id) && !goodBrand(f.title, c.brands, true).avoided) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, source: x.name, seller: x.name, pick: false, areas: x.areas });
+    for (const x of this.stores(c)) for (const f of shops.get(x.host)?.finds || []) if (!hidden.has(f.id) && !goodBrand(f.title, c.brands, true).avoided) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, sale: false, terms: null, source: x.name, seller: x.name, pick: false, areas: x.areas });
     const rates = [];
     for (const a of c.interests) {
       const guide = await this.s.get(`area:${a.id}`);
       if (!guide) continue;
-      for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && worthy(f, c)) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, source: f.store, find: f.find, seller: f.store, pick: false, areas: [a.id] });
+      for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && worthy(f, c)) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, sale: false, terms: null, source: f.store, find: f.find, seller: f.store, pick: false, areas: [a.id] });
       for (const f of a.finds) if (guide.rates[f]?.length) rates.push({ area: a.id, name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => worthy(r, c)) });
     }
     const city = fareFeed(c.flights.from);
@@ -779,7 +831,7 @@ export class Shelf {
     return {
       now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals, taste, c, now).slice(0, 320),
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
-      fares: posts.filter((p) => p.from === 'fd').map(({ from, seller: _s, topics: _p, sure: _q, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
+      fares: posts.filter((p) => p.from === 'fd' && !hidden.has(p.id)).map(({ from, seller: _s, topics: _p, sure: _q, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
       alerts: (await this.s.get('alerts')) || [], budget, stores, every: known([...(await this.pace())].map(([id, d]) => [id, Math.round(d * 10) / 10])), feeds: (await this.s.get('feedsV')) === 3 ? Object.values((await this.s.get('feeds')) || {}) : [],
       ready: { search: !!this.env.SERPAPI_KEY, push: ((await this.s.get('subs')) || []).length > 0 }, ticked: (await this.s.get('ticked')) || null, trouble: (await this.s.get('trouble')) || null, toStart: (await this.waiting()).length, dropped: allPosts.length - fairPosts.length, unbranded: deals.filter((d) => d.plain).length, enough: ENOUGH,
     };
@@ -787,7 +839,7 @@ export class Shelf {
 
   // ---- Backup. Notification keys and addresses stay here. ----
   async dump() {
-    const skip = /^(vapid|subs|queue|guess:|budget|feeds|posts|trouble|feedsV|feedsAt|later|ticked|started|firstUsed)/;
+    const skip = /^(vapid|subs|queue|guess:|budget|feeds|posts|trouble|feedsV|feedsAt|later|ticked|started|firstUsed|find$)/;
     return { app: 'haggle', v: 1, at: Date.now(), data: [...(await this.s.list()).entries()].filter(([k]) => !skip.test(k)) };
   }
   async load(box) {

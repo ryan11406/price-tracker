@@ -445,3 +445,27 @@ test('category feeds are read only for your interests, and everything in a sure 
     assert.ok(!asked.slice(n).some((x) => x.url.includes('/c212/')), 'not again for a few hours');
   });
 });
+
+test('just say it: clear names are tracked at once, vague ones give choices, and either way it’s one search', async () => {
+  const env = makeEnv();
+  const pods = shop(['Apple AirPods Pro 3 Wireless Earbuds with Charging Case', 219, 'Best Buy'], ['Apple AirPods Pro 3', 199, 'Walmart'], ['Apple AirPods Pro 3', 90, 'Shady Outlet Zone'], ['Silicone Case for AirPods Pro 3', 9, 'Walmart'], ['Apple AirPods Pro 2', 149, 'Walmart']);
+  const lights = shop(['Olight Baton 4 Flashlight', 70, 'Walmart', { thumbnail: 'https://p.example.com/1.jpg' }], ['Streamlight MicroStream Flashlight', 35, 'Walmart'], ['ZZTORCH Flashlight', 9, 'Walmart']);
+  await online([['google_shopping', (u) => (/airpods/i.test(u.searchParams.get('q')) ? pods : /flashlight/.test(u.searchParams.get('q')) ? lights : { shopping_results: [] })], ['p.example.com', () => new Response(PNG, { headers: { 'Content-Type': 'image/jpeg' } })]], async (asked) => {
+    await call(env, '/config', { body: { interests: [{ id: 'tech', name: 'Tech', words: ['airpods'], finds: [] }] } });
+    let { data } = await call(env, '/find', { body: { q: 'Track airpods pro 3 under $200.' } });
+    const item = data.items[0];
+    assert.deepEqual([item.name, item.target, item.price, item.area, item.offers.length, data.id], ['AirPods Pro 3', 200, 199, 'tech', 2, item.id]);
+    assert.equal(asked.length, 1);
+    ({ data } = await call(env, '/find', { body: { q: 'AirPods Pro 3' } }));
+    assert.deepEqual([data.already, data.items.length, asked.length], [true, 1, 1]);
+    ({ data } = await call(env, '/find', { body: { q: 'a flashlight' } }));
+    assert.deepEqual([data.choices.map((c) => c.name.split(' ')[0]), data.config], [['Olight', 'Streamlight', 'ZZTORCH'], undefined]);
+    assert.equal((await call(env, `/picture/find/${encodeURIComponent(data.choices[0].id)}`)).status, 200);
+    const before = asked.length;
+    ({ data } = await call(env, '/items', { body: { name: data.choices[0].name, from: data.from } }));
+    assert.equal(data.items.find((i) => i.id === data.id).price, 70);
+    assert.equal(asked.length, before, 'picking one uses the results it already has');
+    assert.deepEqual((await call(env, '/find', { body: { q: 'xyzzy gizmo' } })).data.choices, []);
+    assert.equal((await call(env, '/find', { body: { q: 'a' } })).status, 400);
+  });
+});

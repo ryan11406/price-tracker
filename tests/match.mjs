@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dealWorth, compare, tokens, packOf, rivalWords, judge, note, believable, areasFor } from '../helper/src/match.js';
+import { tidyPost, savedFrom, oncePer } from '../helper/src/posts.js';
+import { shortName, dealWorth, compare, tokens, packOf, rivalWords, judge, note, believable, areasFor } from '../helper/src/match.js';
 import { START } from '../helper/src/shelf.js';
 import { trust } from '../helper/src/trust.js';
 import { brandOf, goodBrand } from '../helper/src/brands.js';
@@ -112,4 +113,33 @@ test('deal quality: a drop we saw beats an editor’s pick, which beats a store�
   const none = dealWorth({ title: 'Knife for $20', price: 20 });
   assert.ok(seen > picked && picked > claimed && claimed > flat && flat > upTo && upTo > none, [seen, picked, claimed, flat, upTo, none].join());
   assert.equal(none, 0);
+});
+
+test('posts become products, adverts are set apart, and sales pitches are dropped', () => {
+  const tidy = (from, title, text = '', more = {}) => tidyPost({ from, title, text, ...titlePrice(title), ...more });
+  assert.deepEqual(tidy('dn-new', 'DeWalt Elite Series 100-Piece 1/4" Impact Driver Bit Set for $35 + free shipping', 'That\'s a $15 low.'), { title: 'DeWalt Elite Series 100-Piece 1/4" Impact Driver Bit Set', terms: null, sale: false, was: 50, proof: 'post', low: true });
+  assert.deepEqual(tidy('dt-mens', 'Men\'s Golf Pants for 2 for $10 + $18 shipping'), { title: 'Men\'s Golf Pants', terms: '2 for $10, $18 shipping', sale: false });
+  for (const ad of ['J.Crew End of Season Men\'s Sale: Up to 69% off + free shipping', '2-Piece Men\'s Suits at Macy\'s for From $100', 'lululemon Event for Everything Under $50', 'Chase Secure Banking for Enjoy a $175 account bonus']) assert.equal(tidy('dn-new', ad).sale, true, ad);
+  assert.equal(tidy('toys', 'Best Buy offers 24-hour chance at Anker’s 3K SoloCam S340 2-pack at $350 (Reg. $500)').title, 'Anker 3K SoloCam S340 2-pack');
+  assert.equal(tidy('toys', 'Giant 50% discount hits Sony’s ULT Field 1 portable speaker at $65 (Reg. $130)').title, 'Sony ULT Field 1 portable speaker');
+  assert.equal(tidy('toys', 'Baseus’ all-in-one 45W power bank charges your iPhone, Apple Watch, and more at $26'), null, 'no real discount given');
+  assert.equal(tidy('toys', 'Anker SOLIX Christmas Sale drops new 5kWh S5000 power station to $2,660, more from $530'), null);
+});
+
+test('savings are read only when they’re about the product', () => {
+  for (const [said, want] of [['a $30 low', { was: 130, low: true }], ['down from $289', { was: 289, low: false }], ['for a $35 savings', { was: 135, low: false }], ['down from its regular price of $299', { was: 299, low: false }], ['up to 25% off', null], ['extra 10% off', null], ['down from $9000', null], ['', null]]) assert.deepEqual(savedFrom(said, 100), want, said);
+});
+
+test('repeats collapse to one, and hiding it hides its copies', () => {
+  const d = (id, title, price, at, more = {}) => ({ id, title, price, at, sale: false, ...more });
+  const list = [d('a', 'Olight Baton', 50, 2), d('b', 'Olight Baton', 45, 1), d('c', 'Men\'s Sale: Up to 70% off', null, 1, { sale: true, seller: 'X' }), d('d', 'Men\'s Sale: Up to 90% off', null, 3, { sale: true, seller: 'X' })];
+  assert.deepEqual(oncePer(list).map((x) => x.id), ['b', 'd']);
+  assert.deepEqual(oncePer(list, new Set(['a'])).map((x) => x.id), ['d']);
+});
+
+test('what comes in the box isn’t an add-on, and generations are kept apart', () => {
+  for (const [t, want] of [['Apple AirPods Pro 3 Wireless Earbuds with MagSafe Charging Case', 'same'], ['Apple AirPods Pro (3rd Generation)', 'same'], ['Silicone Case for Apple AirPods Pro 3 with Lanyard', null], ['AirPods Pro 3 Case Cover with Keychain', null], ['Apple AirPods Pro 2 with 3 ear tip sizes', 'similar'], ['Apple AirPods Pro 2nd Generation', 'similar']]) assert.equal(compare('AirPods Pro 3', t), want, t);
+  assert.equal(compare('air pods pro 3', 'Apple AirPods Pro 3'), 'same');
+  assert.equal(brandOf('Apple AirPods Pro 3 with MagSafe Charging Case', { listing: true }), 'Apple AirPods');
+  assert.equal(shortName('Apple AirPods Pro 3 Wireless Earbuds with ANC, White'), 'Apple AirPods Pro 3 Wireless Earbuds');
 });

@@ -1,7 +1,7 @@
 // Start-up, the tabs, and talking to the helper.
 import { $, el, btn, toast, readySheets, closeSheet, ago } from './ui.js';
 import { recall, keep } from './store.js';
-import { useApp, drawDeals, drawItems, drawFlights, addSheet, openItem, openRoute, findTrips } from './screens.js';
+import { useApp, drawDeals, drawItems, drawFlights, addSheet, openItem, openRoute, findTrips, loadView } from './screens.js';
 import { drawSettings } from './settings.js';
 import { openSetup, mergeSetup } from './setup.js';
 import { sampleState, sampleApi, samplePicture } from './demo.js';
@@ -115,6 +115,7 @@ const follow = (hash) => {
 
 (async () => {
   readySheets();
+  await loadView();
   $('install').hidden = navigator.standalone !== false;
   document.querySelectorAll('nav [data-tab]').forEach((b) => { b.onclick = () => app.go(b.dataset.tab); });
   $('add').onclick = () => addSheet();

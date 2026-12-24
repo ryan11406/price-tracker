@@ -12,7 +12,7 @@ export function sampleState() {
   const other = (title, store, price, rating, reviews) => ({ title, store, price, rating, reviews, link, brand: null, at: now - 30 * HOUR_MS });
   const item = (id, name, area, price, history, verdict, offers, similar, more = {}) => ({ id, name, area, price, history, verdict, offers, unsure: [], similar, added: now, url: null, like: 'golf balls', target: null, used: false, quiet: false, wide: true, searched: now, pic: true, ...more });
   const trip = (code, name, country, price, out, len, stops, minutes, airline, verdict = { good: false, why: 'usual', text: 'About the usual price', usual: price, seen: 9 }) => ({ code, name, country, price, out: inDays(out), back: inDays(out + len), stops, minutes, airline, link, length: 'week', pic: true, verdict });
-  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, badge: null, pic: true, worth: 1, about: 'A short description from the deal post shows here, so you know what it is before you open it.', find: null, like: false, why: null, ...more });
+  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, badge: null, pic: true, worth: 1, about: 'A short description from the deal post shows here, so you know what it is before you open it.', find: null, like: false, why: null, terms: null, sale: false, ...more });
   return {
     now, enough: 4, ticked: now - 2 * HOUR_MS, trouble: null, toStart: 0, stores: [{ host: 'www.example.com', name: 'Sample Knife Co.', own: false, at: now - 6 * HOUR_MS, note: null, areas: ['gym'] }], every: { golf: 2.1, gym: 4.2, food: 8, tech: 4 }, dropped: 3, unbranded: 1, ready: { search: true, push: false },
     config: {
@@ -39,13 +39,17 @@ export function sampleState() {
     deals: [
       deal('d1', 'Slope rangefinder with magnet', 119, ['golf'], 9, { worth: 8, was: 159, proof: 'seen', source: 'Fairway Shop' }),
       deal('d3', '300 lb. Olympic barbell and plate set', 279, ['gym'], 6, { worth: 4, was: 499, proof: 'store', source: 'Iron House' }),
-      deal('d4', '6-quart air fryer for $48', 48, ['food'], 11, { pick: true, badge: 'DealNews editors’ pick' }),
-      deal('d2', 'Golf polos, two for $40 + free shipping', 40, ['golf'], 2),
-      deal('d5', 'USB-C chargers and cables, up to 60% off', null, ['tech'], 14),
+      deal('d4', '6-quart air fryer', 48, ['food'], 11, { pick: true, was: 80, proof: 'post', badge: 'DealNews editors’ pick' }),
+      deal('d2', 'Moisture wicking golf polos', 40, ['golf'], 2, { terms: 'Two for $40', was: 55, proof: 'post', low: true }),
+      deal('d5', 'USB-C chargers and cables: up to 60% off', null, ['tech'], 14, { sale: true }),
+      deal('d8', 'Wireless earbuds with charging case', 59, ['tech'], 8),
       deal('d7', 'Rechargeable pocket flashlight and pen set', 34, [], 4, { like: true, why: ['flashlight', 'pocket'] }),
-      deal('d6', 'Winter jackets from $35', 35, [], 5, { plain: true }),
+      deal('d9', 'Folding pocket knife, S35VN', 98, ['tech'], 20, { was: 150, proof: 'store', source: 'Sample Knife Co.', seller: 'Sample Knife Co.' }),
+      deal('d10', 'Creatine monohydrate, 500 g', 19, ['food'], 13, { was: 32, proof: 'post', terms: 'Free shipping w/ $35', seller: 'Supplement Barn' }),
+      deal('d11', 'Forged pitching wedge, 56 degree', 84, ['golf'], 26, { was: 140, proof: 'seen', source: 'Big Green Sports', worth: 9 }),
+      deal('d6', 'Winter jacket', 35, [], 5, { plain: true }),
     ],
-    fares: [{ id: 'f1', title: 'Sample Air: Los Angeles – Oslo, Norway. $451 (Basic Economy) / $561 (Regular Economy). Roundtrip', price: 451, link, at: now - 7 * HOUR_MS, text: '', local: true }],
+    fares: [{ id: 'f2', title: 'Sample Pacific: Los Angeles – Seoul, South Korea. $612. Roundtrip', price: 612, link, at: now - 11 * HOUR_MS, text: '', local: true, about: null, pic: false }, { id: 'f3', title: 'Sample Air: Los Angeles – Chicago (and vice versa). $138 (Basic Economy) / $208 (Regular Economy). Roundtrip', price: 138, link, at: now - 15 * HOUR_MS, text: '', local: true }, { id: 'f1', title: 'Sample Air: Los Angeles – Oslo, Norway. $451 (Basic Economy) / $561 (Regular Economy). Roundtrip', price: 451, link, at: now - 7 * HOUR_MS, text: '', local: true }],
     alerts: [{ id: 'a1', at: now - 26 * HOUR_MS, seen: false, kind: 'item', ref: 's1', title: 'Tour golf balls, 1 dozen: $41.99', text: 'At your target at Fairway Shop', link }, { id: 'a2', at: now - 50 * HOUR_MS, seen: true, kind: 'route', ref: 'r1', title: 'LAX to Honolulu: $287', text: 'Low. Usually $340 to $520', link }],
     taste: { more: ['flashlight', 'pocket', 'rangefinder'], less: ['jacket'] },
     budget: { renews: inDays(19), limit: 250, left: 183, perDay: 7, used: 4, day: dayAgo(0), month: dayAgo(0).slice(0, 7), exact: now }, feeds: [{ name: 'DealNews, newest', at: now - 2 * HOUR_MS, ok: true, count: 40 }, { name: 'The Flight Deal, Los Angeles', at: now - 2 * HOUR_MS, ok: true, count: 10 }],
@@ -65,7 +69,7 @@ const ART = {
   plug: '<rect x="160" y="80" width="80" height="80" rx="16" fill="#f4f6f7" stroke="#8a949c" stroke-width="5"/><rect x="180" y="56" width="9" height="26" fill="#8a949c"/><rect x="211" y="56" width="9" height="26" fill="#8a949c"/><rect x="186" y="112" width="28" height="11" rx="5" fill="#2f3a42"/>',
 };
 const SKY = { SJD: ['#f3c98b', '#2c8fa8'], YVR: ['#a9c7d8', '#35566b'], LIM: ['#d9c6a5', '#6b8a5a'], HND: ['#e8b7b0', '#44506b'], JFK: ['#c4ccd6', '#38424f'], LAS: ['#f0b27a', '#7a4b57'], DEN: ['#b8d2e6', '#5b7185'] };
-const DRAWN = { s1: 'golf', s2: 'bell', s3: 'tub', s4: 'phones', d1: 'scope', d2: 'shirt', d3: 'bell', d4: 'fryer', d5: 'plug', d6: 'shirt', d7: 'light' };
+const DRAWN = { s1: 'golf', s2: 'bell', s3: 'tub', s4: 'phones', d1: 'scope', d2: 'shirt', d3: 'bell', d4: 'fryer', d5: 'plug', d8: 'phones', d9: 'light', d10: 'tub', d11: 'golf', 'find-1': 'phones', 'find-2': 'phones', d6: 'shirt', d7: 'light' };
 export const samplePicture = async (kind, id) => {
   const trip = kind === 'trip';
   const [sky, land] = SKY[String(id).split(':')[1]] || ['#c4d3de', '#56687a'];

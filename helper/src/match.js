@@ -22,6 +22,8 @@ export function packOf(text) {
 
 export function tokens(text) {
   const plain = String(text || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    // "3rd generation" and "gen 3" are both just 3. Phones often hear "air pods".
+    .replace(/\b(\d+)(?:st|nd|rd|th)[\s-]*gen(?:eration)?\b/g, '$1 ').replace(/\bgen(?:eration)?[\s-]*(\d+)\b/g, '$1 ').replace(/\b(air|mac|i)[ -](pods?|book|phone|pad)\b/g, '$1$2')
     .replace(/(\d+)\s*-?\s*dozen|\bdozen\b|(\d+)\s*-?\s*(?:pack|pk|count|ct|pcs|pieces)\b|\b(?:pack|set) of \d+/g, ' ')
     .replace(/(\d)\s*["”″]/g, '$1 in ').replace(/['’®™©]/g, '')
     // WH-1000XM5 and WH1000XM5 are the same model.
@@ -42,21 +44,38 @@ const stem = (w) => (w.length > 3 ? w.replace(/(?<!s)s$/, '') : w);
 // "ProV1" holds v1, but "V1x" doesn't, and "15lb" doesn't hold 5lb.
 const holds = (list, word) => list.some((t) => stem(t) === stem(word) || (hasDigit(word) && t.length > word.length && t.endsWith(word) && !/\d/.test(t[t.length - word.length - 1])));
 
+// "with Charging Case" comes in the box. "Case for…" is an add-on.
+const itself = (title) => title.replace(/^(.{8,}?)\s(?:with|w\/|includes?|including|\+)\s.*$/i, '$1');
+// "AirPods Pro 2" isn't AirPods Pro 3, even if a 3 turns up later in the title.
+const otherNumber = (want, got) => want.some((n, i) => i && /^\d+$/.test(n) && !hasDigit(want[i - 1]) && got.some((w, k) => stem(w) === stem(want[i - 1]) && /^\d$/.test(got[k + 1] || '') && got[k + 1] !== n) && !got.some((w, k) => stem(w) === stem(want[i - 1]) && got[k + 1] === n));
+
 // Returns 'same', 'similar' or null.
 export function compare(name, title, { used = false } = {}) {
   const want = tokens(name);
   const got = tokens(title);
   if (!want.length || !got.length) return null;
   const strange = (set) => got.some((t) => set.has(t) && !want.includes(t));
-  if (strange(ACCESSORY)) return null;
+  const body = tokens(itself(String(title)));
+  if (body.some((t) => ACCESSORY.has(t) && !want.includes(t)) || (body.length === got.length && strange(ACCESSORY))) return null;
   if (!used && !isUsed(name) && isUsed(title)) return null;
   const soft = want.filter((t) => !hasDigit(t) && !FILLER.has(t));
   const hard = want.filter(hasDigit);
   const cover = soft.length ? soft.filter((t) => holds(got, t)).length / soft.length : 1;
   const [a, b] = [packOf(name), packOf(title)];
-  const exact = holds(got, want[0]) && hard.every((t) => holds(got, t)) && cover >= 0.75 && !strange(VERSION) && !(a && b && a !== b);
+  const exact = holds(got, want[0]) && hard.every((t) => holds(got, t)) && cover >= 0.75 && !strange(VERSION) && !otherNumber(want, got) && !(a && b && a !== b);
   if (exact) return 'same';
   return cover >= 0.34 ? 'similar' : null;
+}
+
+// A store's long listing title, cut down to a name worth searching for.
+export function shortName(title) {
+  const full = String(title || '').replace(/\s+/g, ' ').trim();
+  let t = full.replace(/\s*[([](?![^)\]]*\d)[^)\]]*[)\]]/g, '');
+  const at = t.search(/\s[-–|•]\s|,\s|\swith\s|\sw\/|\sfor\s/i);
+  if (at > 0 && tokens(t.slice(0, at)).length >= 3) t = t.slice(0, at);
+  t = t.split(' ').slice(0, 10).join(' ').trim();
+  const pack = packOf(full);
+  return (pack && !packOf(t) ? `${t}, ${pack} pack` : t) || full;
 }
 
 // "Titleist Pro V1 Golf Balls" becomes "golf balls": what to search for rivals. You can edit it.
@@ -104,7 +123,7 @@ export function dealWorth(d) {
   const off = d.was > d.price ? (1 - d.price / d.was) * 100 : 0;
   if (d.proof === 'seen') return Math.min(10, 4 + off / 6);
   const said = Math.max(0, ...[...String(d.title || '').matchAll(/(\d{2})%\s*(?:off|discount)/gi)].map((m) => (/up to\s*$/i.test(d.title.slice(0, m.index)) ? m[1] / 2 : Number(m[1]))));
-  const claim = off ? Math.min(4.5, off / 11) : Math.min(2.5, said / 20);
+  const claim = off ? Math.min(d.proof === 'post' ? 5 : 4.5, off / (d.proof === 'post' ? 9 : 11)) : Math.min(2.5, said / 20);
   return Math.min(7, claim + (d.pick ? 2.5 : 0));
 }
 

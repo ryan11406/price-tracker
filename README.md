@@ -2,8 +2,8 @@
 
 A personal price tracker: a Home Screen web app (this folder, on GitHub Pages) and a small private helper (`helper/`, a Cloudflare Worker) that checks prices every three hours while the app is closed.
 
-- **Deals:** public deal posts matched to your interests, plus going rates, well-reviewed picks and real drops from store searches. The best deals come first: drops it saw itself count most, a store's own "was" claims much less. It learns from what you open, track and hide.
-- **Items:** paste a link or type a name. It follows that exact item across stores, lists similar options, and says plainly whether to buy now or wait.
+- **Deals:** single products in your interests, biggest discount first, with a filter for interest, discount and price. Deal posts are turned into plain product names, repeats are merged, sales pitches are dropped, and store-wide sales are kept separate in the filter. It learns from what you open, track and hide.
+- **Items:** say what you want, like "AirPods Pro 3 under $200", or paste a link. Clear names are tracked at once, vague ones show choices. It follows that exact item across stores, lists similar options, and says plainly whether to buy now or wait.
 - **Flights:** cheapest places to go from your airport, flights you follow, and posted fare deals.
 
 Only trusted stores count by default: well-known retailers and brands' own stores (`helper/src/trust.js`), plus any you add. Marketplace sellers never set a price.
@@ -21,6 +21,6 @@ Searches are paced to the plan's renewal date. Items, followed flights and trips
 - No keys or personal details belong in this repo. Keys live only in Cloudflare's encrypted secrets, and what you track lives only in your helper.
 
 App files: `app.js` start-up and helper calls, `screens.js` Deals, Items and Flights, `settings.js`, `ui.js` shared pieces, `chart.js`, `demo.js` sample data.
-Helper files: `shelf.js` storage, schedule and alerts, `match.js` what counts as the same item and a good price, `trust.js` which stores count, `brands.js` which brands are worth recommending, `sources.js` where prices come from, `push.js` notifications.
+Helper files: `shelf.js` storage, schedule and alerts, `posts.js` turns deal posts into products, `match.js` what counts as the same item and a good price, `trust.js` which stores count, `brands.js` which brands are worth recommending, `sources.js` where prices come from, `push.js` notifications.
 
 Prices: Google Shopping, Google Flights and Google Travel through [SerpApi](https://serpapi.com), stores' own product pages, some brands' own published product lists (`BRAND_STORES` in `sources.js`), and the public feeds of [DealNews](https://www.dealnews.com/rss/) and its categories, [9to5Toys](https://9to5toys.com) and [The Flight Deal](https://www.theflightdeal.com). gun.deals and [Dappered](https://dappered.com) are read only if an interest asks for them. Stores that turn away automated readers are left alone.

@@ -2,10 +2,11 @@
 import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, priceText, dollars, ago, openLink, sheet, closeSheet, actions, run, toast, icon, badge, card, priceLine } from './ui.js';
 import { priceChart, spark, shortDay, gauge } from './chart.js';
 import { AIRPORTS } from './airports.js';
+import { recall, keep } from './store.js';
 
 let app; // { state, api(path, body, method), redraw(), sample }
 export const useApp = (a) => { app = a; };
-const view = { area: 'mine', sort: 'best', find: null, length: null, where: 'all', shown: 40 };
+const view = { areas: [], max: 0, off: 0, show: 'items', other: false, sort: 'cut', find: null, length: null, where: 'all', shown: 40 };
 const TRIP = { weekend: 'Weekend', week: 'One week', two: 'Two weeks' };
 export const VIBE = { any: 'Anywhere', beaches: 'Beaches', outdoors: 'Outdoors', skiing: 'Skiing', history: 'History', museums: 'Museums' };
 const send = async (path, body, method) => { const next = await app.api(path, body, method); if (next?.config) { app.state = next; app.redraw(); } return next; };
@@ -29,7 +30,7 @@ const watcher = 'IntersectionObserver' in globalThis ? new IntersectionObserver(
 function photo(kind, id, has, glyph = 'tag', className = 'thumb') {
   const box = el('span', { className }, icon(glyph));
   if (!has) return box;
-  const put = (src) => { const img = el('img', { alt: '', onload: () => box.classList.add('ready'), onerror: () => img.remove() }); img.src = src; box.append(img); };
+  const put = (src) => { const img = el('img', { alt: '', onload: () => { box.classList.add('ready'); box.classList.toggle('wide', img.naturalWidth >= img.naturalHeight * 1.5); }, onerror: () => img.remove() }); img.src = src; box.append(img); };
   const ready = app.pictureNow(kind, id);
   if (ready) { put(ready); return box; }
   box.load = () => app.picture(kind, id).then(put, () => {});
@@ -54,14 +55,25 @@ const itemFace = (i) => {
 };
 const routeName = (r) => `${leavesText(r)} to ${r.name || AIRPORTS[r.to] || r.to}`;
 // A flight you follow borrows the picture of the same place from the cheap trips, if there is one.
-const placePhoto = (code) => { const t = Object.values(app.state.trips).flatMap((x) => x.rows).find((x) => x.code === code && x.pic); return t ? photo('trip', tripKey(t), true, 'plane', 'thumb view') : photo('', '', false, 'plane'); };
+const placePhoto = (code) => { const t = Object.values(app.state.trips).flatMap((x) => x.rows).find((x) => x.code === code && x.pic); return t ? photo('trip', tripKey(t), true, 'plane', 'thumb view') : tinted(photo('', '', false, 'plane', 'thumb view'), code, code); };
+// A place with no photo gets its own color and its airport code, never an empty box.
+const tinted = (box, name, code) => { box.classList.add(`tint-${[...name].reduce((t, c) => t + c.charCodeAt(0), 0) % 6}`); if (code) box.append(el('b', { ariaHidden: 'true' }, code)); return box; };
 const routeFace = (r) => ({ photo: placePhoto(r.to), title: routeName(r), price: r.price, good: r.verdict.good, extra: spark(r.history), note: r.past ? 'This trip has passed' : r.price ? r.verdict.text : r.none ? 'No flights found for these dates' : 'Waiting for its first check', meta: comma(datesText(r.out, r.back), r.price ? stopsText(r.stops).toLowerCase() : ''), onclick: () => openRoute(r.id) });
 const tripKey = (t) => `${t.length}:${t.code}`;
-const tripTile = (t) => el('button', { type: 'button', className: 'tile' + (t.verdict.good ? ' good' : ''), onclick: () => openTrip(t) }, photo('trip', tripKey(t), t.pic, 'plane', 'scene'),
-  el('span', { className: 'words' }, el('strong', comma(t.name, t.country === 'United States' ? '' : t.country)), priceLine({ price: t.price, off: drop(t), sure: true }), t.verdict.why === 'target' ? el('small', { className: 'note-line' }, t.verdict.text) : null, el('small', comma(datesText(t.out, t.back), stopsText(t.stops).toLowerCase()))));
+// A place, as one full photo with the words on it.
+function placeTile({ kind, id, pic, name, code, price, off, good, note, meta, onclick }) {
+  const box = tinted(photo(kind, id, pic, 'plane', 'view'), name, code);
+  return el('button', { type: 'button', className: 'place' + (good ? ' good' : ''), onclick }, box, badge(off, true), el('span', { className: 'words' }, el('strong', name), priceLine({ price, tag: 'See the fare' }), note ? el('small', { className: 'note-line' }, note) : null, el('small', meta)));
+}
+const tripTile = (t) => placeTile({ kind: 'trip', id: tripKey(t), pic: t.pic, name: comma(t.name, t.country === 'United States' ? '' : t.country), code: t.code, price: t.price, off: drop(t), good: t.verdict.good, note: t.verdict.why === 'target' ? t.verdict.text : null, meta: comma(datesText(t.out, t.back), stopsText(t.stops).toLowerCase()), onclick: () => openTrip(t) });
 const cut = (d) => (d.was > d.price ? Math.round((1 - d.price / d.was) * 100) : 0);
-const proofText = (d) => (d.proof === 'seen' ? `Haggle saw it at ${dollars(d.was)}` : d.was ? `The store says it was ${dollars(d.was)}` : d.badge || null);
-const dealFace = (d) => ({ photo: photo('deal', d.id, d.pic), title: d.title, price: d.price, tag: 'See the sale', was: d.was, off: cut(d), sure: d.proof === 'seen', good: d.proof === 'seen', note: d.like ? `Like the ${d.why.join(' and ')} deals you open` : d.plain ? 'No brand Haggle recognizes' : d.badge || null, meta: comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at)), onclick: () => openDeal(d) });
+const proofText = (d) => (d.proof === 'seen' ? `Haggle saw it at ${dollars(d.was)}` : d.proof === 'post' ? (d.low ? `${d.source} found it ${dollars(Math.round((d.was - d.price) * 100) / 100)} cheaper than elsewhere` : `${d.source} says it was ${dollars(d.was)}`) : d.was ? `The store says it was ${dollars(d.was)}` : d.badge || null);
+const dealFace = (d) => ({ photo: photo('deal', d.id, d.pic), title: d.title, price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen', good: d.proof === 'seen', note: d.terms || (d.plain ? 'No brand Haggle recognizes' : d.like ? `Like the ${d.why.join(' and ')} deals you open` : d.badge) || null, meta: comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at)), onclick: () => openDeal(d) });
+
+// One product in the grid: a big photo with the discount on it, then the price, the name and who sells it.
+const product = (d) => el('button', { type: 'button', className: 'product' + (d.proof === 'seen' ? ' good' : ''), onclick: () => openDeal(d) },
+  photo('deal', d.id, d.pic, 'tag', 'shot'), badge(cut(d), d.proof === 'seen', d.low),
+  el('span', { className: 'words' }, priceLine({ price: d.price, was: d.low ? null : d.was }), el('strong', d.title), d.terms ? el('small', { className: 'note-line' }, d.terms) : null, el('small', d.seller || d.source)));
 
 // ---- Deals ----
 // Says what was looked at and why nothing is showing, so an empty screen is never a mystery.
@@ -72,54 +84,110 @@ function emptyDeals(s) {
   const read = s.feeds.filter((f) => f.ok);
   if (!read.length) return panel('Couldn’t read any deal sites', 'They may be busy or turning the helper away. Settings, under Searches, shows what each one said.', look);
   const others = s.deals.length;
-  return panel(view.area === 'mine' ? 'No matches in your interests yet' : 'Nothing here yet', others && view.area !== 'all' ? `Haggle has ${others} other recent ${others === 1 ? 'deal' : 'deals'} under Everything. Your favorites are searched most often.` : 'Deal posts are read every three hours, and your favorites are searched most often.', others && view.area !== 'all' ? btn('Show everything', () => { view.area = 'all'; app.redraw(); }, 'quiet') : null, look);
+  return panel('No matches in your interests yet', others ? `Haggle has ${others} other recent ${others === 1 ? 'deal' : 'deals'} outside your interests. Your favorites are searched most often.` : 'Deal posts are read every three hours, and your favorites are searched most often.', others ? btn('Show everything', () => { change({ ...BLANK, other: true }); app.redraw(); }, 'quiet') : null, look);
 }
-// The strip at the top: whatever you already track that's at a good price, biggest drop first.
+// One line at the top when something you track is worth buying. The products come right after it.
 function goodNow(s) {
-  const size = (x) => x.verdict.off ?? usualOff(x);
-  const small = (face, key) => [key, () => { const { extra, meta, ...f } = face(); return card(f); }];
-  return [...s.items.filter((i) => i.verdict.good).map((i) => small(() => itemFace(i), size(i))), ...s.routes.filter((r) => r.verdict.good && !r.past).map((r) => small(() => routeFace(r), size(r))),
-    ...Object.values(s.trips).flatMap((t) => t.rows).filter((t) => t.verdict.good).sort((a, b) => size(b) - size(a)).slice(0, 4).map((t) => [size(t), () => card({ photo: photo('trip', tripKey(t), t.pic, 'plane', 'thumb view'), title: t.name, price: t.price, good: true, off: drop(t), sure: true, note: drop(t) ? null : t.verdict.text, onclick: () => openTrip(t) })])]
-    .sort((a, b) => b[0] - a[0]).slice(0, 10).map(([, make]) => make());
+  const good = s.items.filter((i) => i.verdict.good);
+  if (!good.length) return null;
+  const b = btn('', () => (good.length === 1 ? openItem(good[0].id) : app.go('items')), 'tip');
+  b.append(photo('item', good[0].id, good[0].pic), el('span', {}, el('strong', good.length === 1 ? good[0].name : `${good.length} things you track`), el('small', good.length === 1 ? `Good price now, ${dollars(good[0].price)}` : 'At a good price now')), icon('next'));
+  return b;
 }
+// ---- Choosing which deals to show ----
+const SORTS = [['cut', 'Biggest discount'], ['best', 'Picked for you'], ['new', 'Newest'], ['low', 'Lowest price']];
+const BLANK = { areas: [], max: 0, off: 0, show: 'items', other: false };
+// What you chose last time is kept on the phone.
+export async function loadView() { const v = await recall('view'); if (v) for (const k of ['sort', ...Object.keys(BLANK)]) if (k in v) view[k] = v[k]; }
+const change = (part) => { Object.assign(view, part, { shown: 40 }); keep('view', Object.fromEntries(['sort', ...Object.keys(BLANK)].map((k) => [k, view[k]]))).catch(() => {}); };
+const wordsIn = (v) => (v || '').toLowerCase().split(/\s+/).filter(Boolean);
+// How good the discount is. When two are level, one Haggle saw itself goes first. A store's own claim only counts up to 60%.
+export const size = (d) => (cut(d) < 1 ? 0 : d.proof === 'seen' ? cut(d) + 0.5 : Math.min(cut(d), d.proof === 'post' ? 75 : 60));
+const inArea = (d, areas) => (areas.length ? !d.plain && areas.some((a) => d.areas.includes(a)) : view.other || (!d.plain && (d.areas.length > 0 || d.like)));
+const passes = (d, areas = view.areas) => !!d.sale === (view.show === 'sales') && inArea(d, areas) && (view.show === 'sales' || ((!view.max || (d.price > 0 && d.price <= view.max)) && cut(d) >= view.off));
+function chosen(s, words) {
+  // Searching looks through everything, whatever the filter says.
+  const deals = s.deals.filter((d) => (words.length ? words.every((w) => `${d.title} ${d.seller || ''} ${d.source}`.toLowerCase().includes(w)) : passes(d)));
+  if (view.sort === 'cut') deals.sort((a, b) => size(b) - size(a));
+  if (view.sort === 'new') deals.sort((a, b) => b.at - a.at);
+  if (view.sort === 'low') deals.sort((a, b) => (a.price || 1e9) - (b.price || 1e9));
+  return deals;
+}
+const filterCount = () => (view.max ? 1 : 0) + (view.off ? 1 : 0) + (view.show === 'sales' ? 1 : 0) + (view.other ? 1 : 0) + view.areas.length;
+const toggleArea = (id) => change({ areas: view.areas.includes(id) ? view.areas.filter((x) => x !== id) : [...view.areas, id] });
+// Choosing a filter further down the list brings you back to its first result.
+const backUp = () => { const r = document.querySelector('#results'); const top = r ? r.getBoundingClientRect().top + scrollY - 130 : 0; if (r && scrollY > top) scrollTo(0, Math.max(0, top)); };
+const chip = (name, n, on, act) => { const b = btn('', act); b.append(name, n ? el('small', String(n)) : ''); b.setAttribute('aria-pressed', String(on)); return b; };
+
+function openFilter() {
+  const s = app.state;
+  const show = btn('', closeSheet, '');
+  const areas = el('div', { className: 'chips wrap', role: 'group', ariaLabel: 'Interests' });
+  const draw = () => {
+    areas.replaceChildren(chip('All of them', 0, !view.areas.length, () => { change({ areas: [] }); update(); }), ...s.config.interests.map((a) => chip(a.name, s.deals.filter((d) => passes(d, [a.id])).length, view.areas.includes(a.id), () => { toggleArea(a.id); update(); })));
+    const n = s.deals.filter((d) => passes(d)).length;
+    show.textContent = n ? `Show ${n} ${view.show === 'sales' ? (n === 1 ? 'sale' : 'sales') : n === 1 ? 'deal' : 'deals'}` : 'Nothing matches yet';
+  };
+  const update = () => { draw(); app.redraw(); };
+  const row = (label, key, options) => el('div', { className: 'field' }, el('span', label), seg(options.map(([v, t]) => [String(v), t]), String(view[key]), (v) => { change({ [key]: typeof BLANK[key] === 'number' ? Number(v) : v }); update(); }, label));
+  const other = tick('Include everything else', view.other, 'Other topics, and brands Haggle doesn’t know');
+  other.input.onchange = () => { change({ other: other.input.checked }); update(); };
+  draw();
+  sheet('Filter deals', el('div', { className: 'field' }, el('span', 'Interests'), areas),
+    row('Discount', 'off', [[0, 'Any'], [20, '20%+'], [35, '35%+'], [50, '50%+']]), row('Price', 'max', [[0, 'Any'], [25, '$25'], [50, '$50'], [100, '$100'], [250, '$250']]),
+    row('Show', 'show', [['items', 'Single products'], ['sales', 'Store-wide sales']]), other,
+    actions(btn('Clear', () => { change({ ...BLANK }); app.redraw(); openFilter(); }, 'quiet'), show));
+}
+
 export function drawDeals() {
   const s = app.state;
   const fresh = s.alerts.filter((a) => !a.seen).length;
   const top = goodNow(s);
-  if (!['mine', 'all'].includes(view.area) && !areaName(view.area)) view.area = 'mine';
-  const fits = (d, area) => (area === 'all' ? true : d.plain ? false : area === 'mine' ? d.areas.length || d.like : d.areas.includes(area));
-  const pick = (id, name) => { const n = s.deals.filter((d) => fits(d, id)).length; const b = btn('', () => { view.area = id; view.shown = 40; app.redraw(); }); b.append(name, n ? el('small', String(n)) : ''); b.setAttribute('aria-pressed', String(view.area === id)); return b; };
-  const words = (view.find || '').toLowerCase().split(/\s+/).filter(Boolean);
-  // Searching looks through everything, not just the interest you're on.
-  const deals = s.deals.filter((d) => (words.length ? words.every((w) => `${d.title} ${d.seller || ''} ${d.source}`.toLowerCase().includes(w)) : fits(d, view.area)));
-  if (view.sort === 'new') deals.sort((a, b) => b.at - a.at);
-  const rates = words.length ? [] : s.rates.filter((r) => r.area === view.area);
-  const lead = !words.length && view.sort === 'best' && deals[0]?.pic && deals[0].worth >= 3.5 ? deals[0] : null;
-  const rest = lead ? deals.slice(1) : deals;
+  // An interest you've since removed can't stay in the filter.
+  view.areas = view.areas.filter((id) => areaName(id));
+  const words = wordsIn(view.find);
+  const rates = words.length || view.areas.length !== 1 ? [] : s.rates.filter((r) => r.area === view.areas[0]);
   const bell = btn('', openAlerts, 'round tool', fresh ? `Alerts, ${fresh} new` : 'Alerts'); bell.append(icon('bell'), fresh ? el('i', String(fresh)) : '');
   const finder = btn('', () => { view.find = view.find === null ? '' : null; app.redraw(); document.querySelector('#find')?.focus(); }, 'round tool', view.find === null ? 'Search deals' : 'Close search'); finder.append(icon(view.find === null ? 'search' : 'close'));
   const checked = Math.max(s.ticked || 0, ...s.feeds.map((f) => f.at || 0));
-  const results = el('div', {}, resultList(deals, lead, rest, words, s));
+  const results = el('div', { id: 'results' }, resultList(chosen(s, words), words, s));
   const box = view.find === null ? null : textBox(view.find, { id: 'find', type: 'search', placeholder: 'Search every deal', ariaLabel: 'Search every deal', enterKeyHint: 'search' });
   // Only the results change while you type, so the keyboard stays up.
-  if (box) box.addEventListener('input', () => { view.find = box.value; const w = box.value.toLowerCase().split(/\s+/).filter(Boolean); const hits = s.deals.filter((d) => (w.length ? w.every((x) => `${d.title} ${d.seller || ''} ${d.source}`.toLowerCase().includes(x)) : fits(d, view.area))); results.replaceChildren(...resultList(hits, null, hits, w, s).flat(3).filter(Boolean)); });
-  const sort = btn(view.sort === 'best' ? 'Best first' : 'Newest first', () => { view.sort = view.sort === 'best' ? 'new' : 'best'; view.shown = 40; app.redraw(); }, 'sort', `Sorted ${view.sort === 'best' ? 'best' : 'newest'} first. Tap to change.`);
+  if (box) box.addEventListener('input', () => { view.find = box.value; const w = wordsIn(box.value); results.replaceChildren(...resultList(chosen(s, w), w, s).flat(3).filter(Boolean)); });
+  const n = filterCount();
+  const filter = btn('', openFilter, 'filter', n ? `Filter, ${n} on` : 'Filter'); filter.append(icon('filter'), n ? el('i', String(n)) : 'Filter');
+  const sort = pickOne(SORTS, view.sort); sort.className = 'sort'; sort.setAttribute('aria-label', 'Sort by'); sort.onchange = () => { change({ sort: sort.value }); app.redraw(); };
+  const counts = s.config.interests.map((a) => [a, s.deals.filter((d) => passes(d, [a.id])).length]).filter(([a, c]) => c || view.areas.includes(a.id));
+  const row = el('div', { className: 'chips bar', role: 'group', ariaLabel: 'Show deals for' }, filter, chip('All', 0, !view.areas.length, () => { change({ areas: [] }); app.redraw(); backUp(); }), counts.map(([a, c]) => chip(a.name, c, view.areas.includes(a.id), () => { toggleArea(a.id); app.redraw(); backUp(); })));
+  // Tapping one redraws the row, so it's put back where you'd scrolled it.
+  row.onscroll = () => { view.chipsAt = row.scrollLeft; };
+  const chipsAt = view.chipsAt || 0;
+  queueMicrotask(() => { row.scrollLeft = chipsAt; });
   return [
     el('header', {}, el('div', {}, el('h1', 'Deals'), checked ? el('small', `Updated ${ago(checked)}`) : null), el('div', { className: 'tools' }, finder, bell)),
     box,
-    words.length || !top.length ? null : [heading('Good prices right now', 'From what you track'), el('div', { className: 'strip' }, top)],
+    words.length ? null : top,
     app.looking ? panel('Setting up for the first time', app.looking.of ? `Searching stores for each of your interests, ${app.looking.of - s.toStart} of ${app.looking.of} done. You can leave this open for a minute or two.` : 'Reading the latest deals…', app.looking.of ? el('p', { className: 'small' }, 'This happens once. After this, updates run on a schedule, and opening the app never uses a search.') : null) : null,
-    el('div', { className: 'section' }, el('h2', words.length ? 'Search results' : 'Found for you'), deals.length > 1 && !words.length ? sort : null),
-    words.length ? null : el('div', { className: 'chips', role: 'group', ariaLabel: 'Show deals for' }, pick('mine', 'My interests'), s.config.interests.map((a) => pick(a.id, a.name)), pick('all', 'Everything')),
+    words.length ? heading('Search results') : [el('div', { className: 'section' }, el('h2', view.show === 'sales' ? 'Store-wide sales' : 'Found for you'), sort), row],
     rates.length ? ratesPart(rates) : null,
     results,
   ];
 }
-function resultList(deals, lead, rest, words, s) {
-  if (!deals.length) return [words.length ? panel('No deals match that', 'Try fewer words. To watch for something in particular, tap + and track it.') : emptyDeals(s)];
-  return [lead ? card({ ...dealFace(lead), photo: photo('deal', lead.id, true, 'tag', 'scene'), big: lead.proof === 'seen' ? 'Best drop right now' : 'Top deal right now' }) : null,
-    list(rest.slice(0, view.shown).map((d) => card(dealFace(d)))),
-    rest.length > view.shown ? btn(`Show ${Math.min(40, rest.length - view.shown)} more`, () => { view.shown += 40; app.redraw(); }, 'quiet wide') : null];
+function resultList(deals, words, s) {
+  if (!deals.length && words.length) return [panel('No deals match that', 'Haggle can look for it in stores and watch its price instead.', trackBtn(() => view.find, 'Find it and track it'))];
+  if (!deals.length) return [filterCount() && s.deals.length ? panel('Nothing matches this filter', view.show === 'sales' ? 'No store-wide sales in these interests right now.' : 'Try a smaller discount, a higher price or more interests.', btn('Clear filter', () => { change({ ...BLANK }); app.redraw(); }, 'quiet')) : emptyDeals(s)];
+  const ranked = !words.length && view.sort === 'cut' && view.show === 'items';
+  const shown = deals.slice(0, view.shown);
+  const lead = ranked && shown[0].pic && size(shown[0]) >= 20 ? shown[0] : null;
+  const rest = lead ? shown.slice(1) : shown;
+  const off = ranked ? rest.filter((d) => size(d)) : rest;
+  const flat = ranked ? rest.filter((d) => !size(d)) : [];
+  // Products get the photo grid. Sales have long names and nothing to compare, so they stay a list.
+  const grid = (rows) => (rows.length ? el('div', { className: 'grid' }, rows.map(product)) : null);
+  return [lead ? card({ ...dealFace(lead), photo: photo('deal', lead.id, true, 'tag', 'scene'), big: 'Biggest discount right now' }) : null,
+    view.show === 'sales' && !words.length ? list(rest.map((d) => card(dealFace(d)))) : grid(off),
+    flat.length ? [heading('No discount given', 'Good brands, price only'), grid(flat)] : null,
+    deals.length > view.shown ? btn(`Show ${Math.min(40, deals.length - view.shown)} more`, () => { view.shown += 40; app.redraw(); }, 'quiet wide') : null];
 }
 const ratesPart = (rates) => el('details', { className: 'panel rates' }, el('summary', {}, el('h2', 'What things usually cost')), rates.map((r) => {
   const now = r.history.at(-1)[1]; const first = r.history[0][1]; const by = Math.round((now / first - 1) * 100);
@@ -143,12 +211,13 @@ function openDeal(d) {
   const again = d.find && !d.pic && d.areas[0] ? btn('Load picture, uses 1 search', () => run(again, async () => { await send(`/areas/${d.areas[0]}`, { find: d.find }); const now = app.state.deals.find((x) => x.id === d.id); if (now?.pic) openDeal(now); else { again.remove(); toast('No picture for this one'); } }), 'quiet wide gap-below') : null;
   sheet(d.title,
     d.pic ? picturePart('deal', d.id, d.title) : again,
-    el('div', { className: 'facts' + (d.proof === 'seen' ? ' good' : '') }, priceLine({ price: d.price, tag: 'See the sale', was: d.was, off: cut(d), sure: d.proof === 'seen' }), el('small', comma(proofText(d), d.find || !d.source ? `at ${d.source}` : d.seller && d.seller !== d.source ? `${d.seller}, posted on ${d.source}` : d.source, ago(d.at)))),
+    el('div', { className: 'facts' + (d.proof === 'seen' ? ' good' : '') }, priceLine({ price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen' }), el('small', comma(proofText(d), d.find || !d.source ? `at ${d.source}` : d.seller && d.seller !== d.source ? `${d.seller}, posted on ${d.source}` : d.source, ago(d.at)))),
+    d.terms ? el('p', d.terms) : null,
     d.about ? el('p', { className: 'about' }, d.about.length >= 500 ? `${d.about.replace(/\s+\S*$/, '')}…` : d.about, el('small', `From ${d.source}`)) : null,
     d.proof === 'store' ? el('p', { className: 'small' }, 'That earlier price is the store’s own claim. Haggle hasn’t seen it charge that much, so the badge stays gray.') : null,
-    d.about && d.source !== 'The Flight Deal' && !d.find ? el('p', { className: 'small' }, 'Posted deals can end at any time. Check the price on the store’s page.') : null,
-    d.brand ? null : d.plain ? el('p', { className: 'small' }, 'This title doesn’t name a brand on your good list, so it only shows under Everything.') : null,
-    el('div', { className: 'row' }, btn('Track this item', () => addItem({ name: d.title.replace(/\s+(for|from|at)\s+\$.*$/i, '').replace(/\s*\$[\d,.]+.*$/, ''), area: d.areas[0] }), 'quiet'), btn('Hide', async (e) => { if (await run(e.target, () => send('/hide', { id: d.id }))) { closeSheet(); learned('hide', d); } }, 'quiet'), d.brand ? avoid(d.brand, closeSheet) : null),
+    d.about && !d.fare && !d.find ? el('p', { className: 'small' }, 'Posted deals can end at any time. Check the price on the store’s page.') : null,
+    d.brand || d.fare ? null : d.plain ? el('p', { className: 'small' }, 'This title doesn’t name a brand on your good list, so it only shows when the filter includes everything else.') : null,
+    el('div', { className: 'row' }, d.fare || d.sale ? null : btn('Track this item', () => addItem({ name: d.title, area: d.areas[0] }), 'quiet'), btn('Hide', async (e) => { if (await run(e.target, () => send('/hide', { id: d.id }))) { closeSheet(); learned('hide', d); } }, 'quiet'), d.brand ? avoid(d.brand, closeSheet) : null),
     actions(go));
 }
 
@@ -164,10 +233,11 @@ export function openAlerts() {
 // ---- Items ----
 export function drawItems() {
   const s = app.state;
-  if (!s.items.length) return [headerBar('Items'), panel('Track your first item', 'Paste a product link or type its name. Haggle finds it across stores, keeps its price history, and tells you when to buy.', btn('Track an item', () => addItem()))];
+  if (!s.items.length) return [headerBar('Items'), panel('Track your first item', 'Say what it is. Haggle finds it across stores, keeps its price history, and tells you when to buy.', sayBox())];
   const good = s.items.filter((i) => i.verdict.good);
   const rest = s.items.filter((i) => !i.verdict.good);
   return [el('header', {}, el('div', {}, el('h1', 'Items'), el('small', `${s.items.length} tracked${good.length ? `, ${good.length} at a good price` : ''}`))),
+    sayBox(),
     good.length ? [heading('Time to buy'), list(good.map((i) => card(itemFace(i))))] : null, rest.length ? [heading(good.length ? 'Still watching' : 'Watching'), list(rest.map((i) => card(itemFace(i))))] : null];
 }
 
@@ -266,19 +336,44 @@ export function addItem(start = {}) {
     actions(save));
 }
 
-export function addSheet(kind = 'item') {
-  const what = textBox('', { placeholder: 'https://… or a name', ariaLabel: 'Link or item name', autocapitalize: 'off', enterKeyHint: 'next' });
-  const next = btn('Next', () => run(next, async () => {
-    const v = what.value.trim();
-    if (v.length < 3) throw new Error('Paste a link or type a name first.');
-    if (!isLink(v)) { addItem({ name: v }); return; }
+// Say it, and it's found and tracked. Clear names go straight in. Vague ones show what they could mean.
+async function trackSaid(said) {
+  const v = (said || '').trim();
+  if (v.length < 3) throw new Error('Say what you want first, like AirPods Pro 3.');
+  if (isLink(v)) {
     let found = {};
     try { found = await app.api('/page', { url: v }); } catch (e) { found = { warning: `${e.message} Type the item’s name and Haggle will look for it across stores instead.` }; }
     addItem({ ...found, name: found.title || ' ', url: v, warning: found.known === false ? `Haggle doesn’t know ${found.store}. Make sure it’s a real store before you buy there.` : found.warning || (found.price ? null : 'No price could be read from that page, so Haggle will look across stores by name.') });
-  }));
+    return;
+  }
+  const got = await send('/find', { q: v });
+  if (got.choices) { openChoices(got); return; }
+  opened(got.id, got.already ? 'You’re already tracking this' : 'Found it. Now tracking.');
+}
+const opened = (id, message) => { closeSheet(); app.go('items'); openItem(id); toast(message); };
+const trackBtn = (read, label) => { const b = btn(label, () => run(b, () => trackSaid(read()))); return b; };
+function sayBox() {
+  const what = textBox('', { placeholder: 'AirPods Pro 3', ariaLabel: 'What do you want tracked?', autocapitalize: 'off', enterKeyHint: 'go' });
+  const go = trackBtn(() => what.value, 'Track');
+  what.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go.click(); } });
+  return el('div', { className: 'say' }, el('div', { className: 'say-row' }, what, go), el('small', 'Type it or tap the keyboard’s mic. Add “under $200” to set a target.'));
+}
+function openChoices({ q, from, target, choices }) {
+  const pick = (c) => el('button', { type: 'button', className: 'card', onclick: async (e) => {
+    const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
+    try { const { id } = await send('/items', { name: c.name, target, from }); opened(id, 'Now tracking'); } catch (err) { toast(err.message); b.disabled = false; }
+  } }, photo('find', c.id, c.pic), el('span', { className: 'words' }, el('strong', c.name), priceLine({ price: c.price }), el('small', comma(c.store, c.rating ? `${c.rating} stars from ${c.reviews.toLocaleString('en-US')}` : ''))));
+  sheet(choices.length ? 'Which one?' : 'Couldn’t find that', choices.length ? el('p', { className: 'small' }, `“${q}” could be any of these. Tap one to track it.`) : el('p', `No store Haggle trusts lists “${q}”. Check the spelling, or add the brand and model.`),
+    list(choices.map(pick)), el('div', { className: 'row' }, btn(choices.length ? 'None of these' : 'Set it up by hand', () => addItem({ name: q, target }), 'quiet')));
+}
+
+export function addSheet(kind = 'item') {
+  const what = textBox('', { placeholder: 'AirPods Pro 3', ariaLabel: 'What do you want tracked?', autocapitalize: 'off', enterKeyHint: 'go' });
+  const next = trackBtn(() => what.value, 'Find it and track it');
   what.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); next.click(); } });
-  const item = el('div', {}, field('What do you want to track?', what, 'Paste a product link, or type the brand and model.'),
-    btn('Paste from clipboard', async () => { try { what.value = (await navigator.clipboard.readText()).trim(); } catch { toast('Press and hold in the box, then tap Paste.'); } }, 'quiet wide'));
+  const item = el('div', {}, field('What do you want tracked?', what, 'Just say it, with the brand and model if you know them. Add “under $200” to set a target. A product link works too.'),
+    el('div', { className: 'row' }, btn('Paste', async () => { try { what.value = (await navigator.clipboard.readText()).trim(); } catch { toast('Press and hold in the box, then tap Paste.'); } }, 'quiet'), btn('More options', () => addItem({ name: isLink(what.value) ? ' ' : what.value.trim() || ' ', url: isLink(what.value) ? what.value.trim() : '' }), 'quiet')),
+    el('p', { className: 'small' }, 'Finding something uses one search.'));
   const body = el('div');
   const choose = (k) => { body.replaceChildren(...(k === 'item' ? [item, actions(next)] : flightForm())); };
   sheet('Track something new', seg([['item', 'An item'], ['flight', 'A flight']], kind, choose, 'What to track'), body);
@@ -334,6 +429,19 @@ function openTrip(t) {
     actions(t.out ? follow : null, t.link ? openLink('Open in Google', t.link) : null));
 }
 
+// "United: Los Angeles – Chicago (and vice versa). $197 (Basic Economy) / $317 (Regular Economy)" as a place, airline and price.
+export function readFare(title, cities = []) {
+  const [, airline, a, b] = /^([^:]{2,40}):\s*(.+?)\s+[–—-]\s+(.+?)(?:\s*\(and vice versa\))?(?:\.\s|\s*\$|$)/i.exec(title) || [];
+  if (!b) return { place: title.replace(/\.\s*\$.*$/, ''), airline: '', regular: null };
+  return { place: cities.some((c) => b.startsWith(c)) ? a : b.replace(/[.\s]+$/, ''), airline, regular: /\$([\d,]+)\s*\((?:regular|main)/i.exec(title)?.[1] || null, basic: /basic economy/i.test(title) };
+}
+// Each place once, at its lowest fare.
+function fareTiles(posts, cities) {
+  const best = new Map();
+  for (const p of posts) { const f = readFare(p.title, cities); const had = best.get(f.place); if (!had || (p.price || 1e9) < (had.p.price || 1e9)) best.set(f.place, { p, f }); }
+  return [...best.values()].sort((a, b) => (a.p.price || 1e9) - (b.p.price || 1e9)).slice(0, 24).map(({ p, f }) => placeTile({ kind: 'deal', id: p.id, pic: p.pic, name: f.place, price: p.price, note: f.basic && f.regular ? `Basic. Regular is $${f.regular}` : f.basic ? 'Basic economy' : null, meta: comma(f.airline, ago(p.at)), onclick: () => openDeal({ ...p, title: f.airline ? `${f.place} on ${f.airline}` : f.place, fare: true, source: 'The Flight Deal', areas: [] }) }));
+}
+
 export function drawFlights() {
   const s = app.state;
   const { flights: f } = s.config;
@@ -346,22 +454,24 @@ export function drawFlights() {
     }), 'wide');
     return [headerBar('Flights'), el('div', { className: 'panel' }, el('h2', 'Where do you fly from?'), el('p', 'Haggle looks for the cheapest places to go over the next six months, and learns what each one usually costs.'), field('Home airport codes', box, 'Add every airport you’d drive to. They’re searched together.'), go), s.routes.length ? [heading('Flights you follow'), list(s.routes.map((r) => card(routeFace(r))))] : null].flat();
   }
-  if (!f.lengths.includes(view.length)) view.length = f.lengths[0];
-  const t = s.trips[view.length];
-  const rows = (t?.rows || []).filter((x) => view.where === 'all' || (view.where === 'us') === (x.country === 'United States')).sort((a, b) => b.verdict.good - a.verdict.good || a.price - b.price);
   const home = f.from.split(',');
   const cities = home.map((x) => AIRPORTS[x]).filter(Boolean);
-  const posts = s.fares.filter((p) => p.local || cities.some((x) => p.title.includes(x)));
+  const posts = fareTiles(s.fares.filter((p) => p.local || cities.some((x) => p.title.includes(x))), cities);
+  const kinds = [...f.lengths.map((l) => [l, TRIP[l]]), ...(posts.length ? [['posts', 'Fare sales']] : [])];
+  if (!kinds.some(([k]) => k === view.length)) view.length = f.lengths[0];
+  const sales = view.length === 'posts';
+  const t = s.trips[view.length];
+  const rows = (t?.rows || []).filter((x) => view.where === 'all' || (view.where === 'us') === (x.country === 'United States')).sort((a, b) => b.verdict.good - a.verdict.good || a.price - b.price);
   const look = btn(t ? 'Look again' : 'Look now', () => run(look, () => findTrips(view.length)), 'quiet slim');
   return [
     headerBar('Flights', el('small', `From ${home.length === 1 && cities[0] ? cities[0] : codes(f.from)}`)),
     s.routes.length ? [heading('Flights you follow'), list(s.routes.map((r) => card(routeFace(r))))] : null,
-    heading('Cheapest trips', t ? `${VIBE[t.vibe] || VIBE.any}, ${ago(t.at)}` : ''),
-    f.lengths.length > 1 ? seg(f.lengths.map((l) => [l, TRIP[l]]), view.length, (v) => { view.length = v; app.redraw(); }, 'Trip length') : null,
-    t ? seg([['all', 'All'], ['us', 'US'], ['far', 'Abroad']], view.where, (v) => { view.where = v; app.redraw(); }, 'Where') : null,
-    rows.length ? el('div', { className: 'tiles' }, rows.slice(0, 40).map(tripTile)) : panel(t ? 'Nothing in this group' : 'No trips yet', t ? 'Try All, or another trip length in Settings.' : 'This runs every couple of days. You can also look now, which uses one search.'),
-    el('div', { className: 'row' }, look, btn('Trip options', () => app.go('settings', 'flights'), 'quiet slim')),
-    posts.length ? [heading('Fare deals', 'Posted on The Flight Deal'), list(posts.slice(0, 12).map((p) => card({ photo: photo('deal', p.id, p.pic, 'plane'), title: p.title.replace(/\.\s*\$.*$/, ''), price: p.price, tag: 'See the fare', note: /basic economy/i.test(p.title) ? 'Lowest price is basic economy' : null, meta: ago(p.at), onclick: () => openDeal({ ...p, source: 'The Flight Deal', areas: [] }) })))] : null,
+    heading('Cheap trips', sales ? 'From The Flight Deal' : t ? `${VIBE[t.vibe] || VIBE.any}, ${ago(t.at)}` : ''),
+    kinds.length > 1 ? seg(kinds, view.length, (v) => { view.length = v; app.redraw(); }, 'Trip length') : null,
+    el('p', { className: 'small' }, sales ? 'Airline sales good for many dates. Open one to see which.' : 'Google’s lowest price for a trip this long, with its exact dates.'),
+    t ? el('div', { className: 'chips', role: 'group', ariaLabel: 'Where' }, [['all', 'Anywhere'], ['us', 'US'], ['far', 'Abroad']].map(([v, name]) => chip(name, 0, view.where === v, () => { view.where = v; app.redraw(); }))) : null,
+    sales ? el('div', { className: 'tiles' }, posts) : rows.length ? el('div', { className: 'tiles' }, rows.slice(0, 40).map(tripTile)) : panel(t ? 'Nothing in this group' : 'No trips yet', t ? 'Try All, or another trip length in Settings.' : 'This runs every couple of days. You can also look now, which uses one search.'),
+    sales ? null : el('div', { className: 'row' }, look, btn('Trip options', () => app.go('settings', 'flights'), 'quiet slim')),
   ].flat();
 }
 export const findTrips = (length) => send('/trips', { length });

@@ -50,7 +50,10 @@ test('no keys or personal details in the repo, and the page allows only your hel
 
 test('the chart’s good zone agrees with the green price', async () => {
   globalThis.document ??= {};
-  const { goodUnder } = await import('../screens.js');
+  const { goodUnder, readFare, size } = await import('../screens.js');
+  assert.deepEqual(readFare('United: Los Angeles – Chicago (and vice versa). $197 (Basic Economy) / $317 (Regular Economy). Roundtrip', ['Los Angeles']), { place: 'Chicago', airline: 'United', regular: '317', basic: true });
+  assert.equal(readFare('American: Washington D.C. – Los Angeles (and vice versa). $265', ['Los Angeles']).place, 'Washington D.C.');
+  assert.ok(size({ price: 60, was: 100, proof: 'seen' }) > size({ price: 60, was: 100, proof: 'post' }) && size({ price: 5, was: 100, proof: 'store' }) === 60);
   const verdict = { usual: 340, seen: 9 };
   assert.equal(goodUnder({ verdict, range: [280, 450] }, 4), 280);
   assert.equal(goodUnder({ verdict }, 4), 306);

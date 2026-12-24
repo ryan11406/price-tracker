@@ -44,7 +44,7 @@ export const openLink = (text, href, className = 'button') => el('a', { textCont
 const NSVG = 'http://www.w3.org/2000/svg';
 const DRAW = {
   tag: 'M4 11.500V4h7.500l8.500 8.500-7.500 7.500zM8.200 8.200h.010', plane: 'M3 13l2-1 3.500 1.500 4-2.500L6 6l2-.800 8.500 4 3-1.700c1.500-.800 2.500.900 1 1.900L9 16.500 5.500 16z',
-  bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500h4', search: 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L20 20', close: 'M6 6l12 12M18 6L6 18',
+  next: 'M9 5l7 7-7 7', filter: 'M4 7h16M7 12h10M10 17h4', bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500h4', search: 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L20 20', close: 'M6 6l12 12M18 6L6 18',
 };
 export function icon(name) {
   const svg = document.createElementNS(NSVG, 'svg');
@@ -53,8 +53,8 @@ export function icon(name) {
   return svg;
 }
 // How far off the price is. Solid green means Haggle saw the drop itself. Plain means it's only what the store says.
-export const badge = (off, sure) => (off >= 1 ? el('span', { className: 'badge' + (sure ? ' sure' : '') }, sure ? '▼ ' : '', `${off}% off`) : null);
-export const priceLine = ({ price, was, off, sure, tag, extra }) => el('span', { className: 'line' }, price > 0 || !tag ? priceText(price) : el('span', { className: 'price word' }, tag), was ? el('s', {}, el('span', { className: 'vh' }, 'was '), dollars(was)) : null, badge(off, sure), extra);
+export const badge = (off, sure, less) => (off >= 1 ? el('span', { className: 'badge' + (sure ? ' sure' : '') }, sure ? '▼ ' : '', `${off}% ${less ? 'less' : 'off'}`) : null);
+export const priceLine = ({ price, was, off, sure, less, tag, extra }) => el('span', { className: 'line' }, price > 0 || !tag ? priceText(price) : el('span', { className: 'price word' }, tag), was ? el('s', {}, el('span', { className: 'vh' }, 'was '), dollars(was)) : null, badge(off, sure, less), extra);
 
 // A photo card: picture on the left, then name, price and where it's from.
 export function card({ photo, title, meta, note, good, onclick, big, ...cost }) {

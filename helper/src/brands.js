@@ -40,6 +40,8 @@ export function brandOf(title, { extra = [], listing = false } = {}) {
   const by = /\bby\s+([^,(–-]{2,30})$/i.exec(said)?.[1];
   if (listing && by) return brandOf(by, { extra });
   if (listing && ADDON.test(said) && /\b(?:replacement|compatible)\b/i.test(said)) return null;
+  // What it comes with doesn't make it an add-on: "AirPods Pro 3 with charging case".
+  const addon = ADDON.test(said.replace(/^(.{8,}?)\s(?:with|w\/|includes?|including)\s.*$/i, '$1'));
   const cut = said.search(BORROWED);
   const list = words(cut >= 0 ? said.slice(0, cut) : said);
   const added = new Map();
@@ -49,7 +51,7 @@ export function brandOf(title, { extra = [], listing = false } = {}) {
   for (let i = 0; i < list.length; i++) {
     const hit = [...(added.get(list[i]) || []), ...(index.get(list[i]) || [])].find((b) => (!b.only || i === start) && b.list.every((w, k) => list[i + k] === w));
     // "Magnetic Apple Watch band" is a band by someone else. So is a listing that opens with "Apple Watch band".
-    if (hit && !hit.own && ADDON.test(said) && (i !== start || HOST.has(hit.label))) return null;
+    if (hit && !hit.own && addon && (i !== start || HOST.has(hit.label))) return null;
     if (hit && (!listing || i - start <= 1)) return hit.label;
   }
   return null;
