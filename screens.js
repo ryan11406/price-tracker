@@ -348,9 +348,9 @@ async function trackSaid(said) {
   }
   const got = await send('/find', { q: v });
   if (got.choices) { openChoices(got); return; }
-  opened(got.id, got.already ? 'You’re already tracking this' : 'Found it. Now tracking.');
+  tracked(got.id, got.already ? 'You’re already tracking this' : 'Found it. Now tracking.');
 }
-const opened = (id, message) => { closeSheet(); app.go('items'); openItem(id); toast(message); };
+const tracked = (id, message) => { closeSheet(); app.go('items'); openItem(id); toast(message); };
 const trackBtn = (read, label) => { const b = btn(label, () => run(b, () => trackSaid(read()))); return b; };
 function sayBox() {
   const what = textBox('', { placeholder: 'AirPods Pro 3', ariaLabel: 'What do you want tracked?', autocapitalize: 'off', enterKeyHint: 'go' });
@@ -361,7 +361,7 @@ function sayBox() {
 function openChoices({ q, from, target, choices }) {
   const pick = (c) => el('button', { type: 'button', className: 'card', onclick: async (e) => {
     const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
-    try { const { id } = await send('/items', { name: c.name, target, from }); opened(id, 'Now tracking'); } catch (err) { toast(err.message); b.disabled = false; }
+    try { const { id } = await send('/items', { name: c.name, target, from }); tracked(id, 'Now tracking'); } catch (err) { toast(err.message); b.disabled = false; }
   } }, photo('find', c.id, c.pic), el('span', { className: 'words' }, el('strong', c.name), priceLine({ price: c.price }), el('small', comma(c.store, c.rating ? `${c.rating} stars from ${c.reviews.toLocaleString('en-US')}` : ''))));
   sheet(choices.length ? 'Which one?' : 'Couldn’t find that', choices.length ? el('p', { className: 'small' }, `“${q}” could be any of these. Tap one to track it.`) : el('p', `No store Haggle trusts lists “${q}”. Check the spelling, or add the brand and model.`),
     list(choices.map(pick)), el('div', { className: 'row' }, btn(choices.length ? 'None of these' : 'Set it up by hand', () => addItem({ name: q, target }), 'quiet')));
