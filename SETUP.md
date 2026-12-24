@@ -31,7 +31,7 @@ Use a new code, not Plate's.
 Without it, product links and deal posts still work.
 
 ## 5. Make it yours
-1. If you have a settings file, save it to Files on your iPhone, then **Settings** > **Backup** > **Restore from file**. That sets your interests and airports in one go, so skip to step 4.
+1. If you have a setup code, paste it in **Settings** > **Helper** > **Setup code** and tap **Save and test**. That sets your interests and airports, and keeps them up to date, so skip to step 4.
 2. **Flights** tab: enter your home airport codes. Several nearby ones are fine, like JFK, LGA.
 3. **Settings** > **Interests**: change the four starter ones.
 4. **Settings** > **Alerts** > **Turn on alerts on this phone**. A test alert arrives within a few seconds.

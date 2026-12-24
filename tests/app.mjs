@@ -57,3 +57,22 @@ test('the chart’s good zone agrees with the green price', async () => {
   assert.equal(goodUnder({ verdict: { usual: 340, seen: 2 } }, 4), null);
   assert.equal(goodUnder({ verdict: { usual: 340, seen: 2 }, target: 200 }, 4), 200);
 });
+
+test('the locked setup opens only with its code, updates what you left alone, and respects your changes', async () => {
+  const { lockSetup, openSetup, mergeSetup } = await import('../setup.js');
+  const a = (id, finds) => ({ id, name: id, level: 0, words: [id], skip: [], finds, extra: null });
+  const setup = { versions: [[a('pens', ['pen']), a('bags', ['bag']), a('hats', ['hat'])], [a('pens', ['good pen']), a('bags', ['good bag']), a('hats', ['good hat']), a('lamps', ['lamp'])]], flights: { from: 'JFK' } };
+  const box = await lockSetup(setup, 'ABCD-EFGH-JKMN-PQRS');
+  assert.equal(box.v, 2);
+  assert.ok(!JSON.stringify(box).includes('pens'));
+  assert.deepEqual(await openSetup(box, 'abcd efgh jkmn pqrs'), setup);
+  await assert.rejects(openSetup(box, 'ABCD-EFGH-JKMN-PQRT'), /didn’t work/);
+  const finds = (r) => Object.fromEntries(r.interests.map((x) => [x.id, x.finds[0]]));
+  // First time: the starters make way, and an older loaded version is brought up to date.
+  assert.deepEqual(finds(mergeSetup({ interests: START.interests.filter((x) => x.id === 'food'), flights: { from: '' } }, setup)), { pens: 'good pen', bags: 'good bag', hats: 'good hat', lamps: 'lamp' });
+  assert.deepEqual(finds(mergeSetup({ interests: setup.versions[0], flights: { from: 'LAX' } }, setup)), { pens: 'good pen', bags: 'good bag', hats: 'good hat', lamps: 'lamp' });
+  // Later: bags was edited, hats was removed, and mine was added in the app.
+  const later = mergeSetup({ interests: [a('pens', ['pen']), a('bags', ['my bag']), a('mine', ['mine'])], flights: { from: 'LAX' } }, setup, 1);
+  assert.deepEqual(finds(later), { pens: 'good pen', bags: 'my bag', lamps: 'lamp', mine: 'mine' });
+  assert.equal(later.flights, undefined);
+});

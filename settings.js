@@ -62,7 +62,7 @@ export function drawSettings(app, focus) {
       el('div', { className: 'row' }, btn('Save a backup file', (e) => run(e.target, () => backup(app)), 'quiet'), el('label', { className: 'button quiet' }, 'Restore from file', file))),
     group('privacy', 'Privacy', '', el('p', 'Your list, targets and price history are kept in your own helper on Cloudflare, and a copy stays on this phone. Item names, airports and dates go to SerpApi, which runs the Google searches. Stores you link see the helper reading their page. Deal posts come from DealNews, 9to5Toys, The Flight Deal and any extra site you pick, and are matched inside your helper. What it learns from your taps stays there too.'),
       btn('Delete everything in the helper', (e) => { if (confirm('Delete every tracked item, flight and price history? This can’t be undone.')) run(e.target, async () => { await app.api('/data', null, 'DELETE'); await app.refresh(); toast('Everything was deleted'); }); }, 'danger wide')),
-    el('p', { className: 'small' }, 'Version 4'),
+    el('p', { className: 'small' }, 'Version 5'),
   ];
 }
 function goodBrands(app) {
@@ -128,6 +128,8 @@ export function helperForm(app) {
   const url = textBox('', { type: 'url', inputMode: 'url', autocapitalize: 'off', placeholder: 'https://price-helper.yourname.workers.dev' });
   const code = el('input', { type: 'password', autocapitalize: 'off', autocomplete: 'off' });
   recall('url').then((v) => { url.value ||= v || ''; });
+  const setup = textBox('', { autocapitalize: 'characters', placeholder: 'XXXX-XXXX-XXXX-XXXX' });
+  recall('setupCode').then((v) => { setup.value ||= v || ''; });
   recall('code').then((v) => { code.value ||= v || ''; });
   const make = btn(app.sample ? 'Make a code and copy it' : 'Make a new code', () => run(make, async () => {
     if (code.value && !confirm('Replace the current access code? You must update it in Cloudflare too.')) return;
@@ -146,9 +148,11 @@ export function helperForm(app) {
     const { ready } = await app.connect();
     await app.api('/config', { zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     await app.refresh();
-    toast(ready.search ? 'Connected' : 'Connected. Add SERPAPI_KEY next to search stores.');
+    const typed = setup.value.trim();
+    const count = typed && typed !== (await recall('setupCode')) ? await app.loadSetup(typed) : 0;
+    toast(`Connected${count ? ` with ${count} interests` : ''}${ready.search ? '' : '. Add SERPAPI_KEY next to search stores'}.`);
   }));
-  return el('div', {}, field('Helper address', url), field('Access code', code), el('div', { className: 'row' }, join, make));
+  return el('div', {}, field('Helper address', url), field('Access code', code), field('Setup code', setup, 'Optional. Loads your interests and airports, and keeps them up to date.'), el('div', { className: 'row' }, join, make));
 }
 
 async function turnOnAlerts(app) {

@@ -1,8 +1,9 @@
 // Start-up, the tabs, and talking to the helper.
-import { $, el, btn, readySheets, closeSheet, ago } from './ui.js';
+import { $, el, btn, toast, readySheets, closeSheet, ago } from './ui.js';
 import { recall, keep } from './store.js';
-import { useApp, drawDeals, drawItems, drawFlights, addSheet, openItem, openRoute } from './screens.js';
+import { useApp, drawDeals, drawItems, drawFlights, addSheet, openItem, openRoute, findTrips } from './screens.js';
 import { drawSettings } from './settings.js';
+import { openSetup, mergeSetup } from './setup.js';
 import { sampleState, sampleApi } from './demo.js';
 
 const TABS = { deals: drawDeals, items: drawItems, flights: drawFlights, settings: () => drawSettings(app, app.focus) };
@@ -34,6 +35,25 @@ const app = {
   },
   go(to, focus) { closeSheet(); tab = to; app.focus = focus || null; app.redraw(); scrollTo(0, 0); },
   async connect() { const got = await callHelper('/ping'); app.sample = false; return got; },
+  // Loads your locked setup if there's a newer one. code is given only when you've just typed it.
+  async loadSetup(code) {
+    const [saved, seen] = await Promise.all([recall('setupCode'), recall('setupSeen')]);
+    const use = code || saved;
+    if (!use || app.sample) return 0;
+    const res = await fetch('setup.json', { cache: 'no-cache' });
+    if (!res.ok) throw new Error('Couldn’t get your setup. Check your connection and try again.');
+    const box = await res.json();
+    const last = code ? 0 : seen || 0;
+    if (box.v <= last) return 0;
+    const setup = await openSetup(box, use);
+    const blank = !app.state.config.flights.from;
+    app.state = await callHelper('/config', mergeSetup(app.state.config, setup, last));
+    await keep('setupCode', use);
+    await keep('setupSeen', box.v);
+    app.redraw();
+    if (blank && app.state.ready.search) findTrips().catch(() => {});
+    return app.state.config.interests.length;
+  },
   async refresh() {
     try { app.state = await app.api('/state'); offline = ''; } catch (e) { offline = e.message; if (!app.state) throw e; }
     app.redraw();
@@ -71,7 +91,7 @@ const follow = (hash) => {
   if (app.state) { app.redraw(); follow(link); }
   if (!app.sample) {
     const had = !!app.state;
-    try { await app.refresh(); if (!had) follow(link); } catch (e) {
+    try { await app.refresh(); if (!had) follow(link); app.loadSetup().then((n) => { if (n) toast('Your interests were updated'); }, () => {}); } catch (e) {
       // Connected before, but nothing is saved here yet and the helper can't be reached.
       $('view').replaceChildren(el('header', {}, el('h1', 'Haggle')), el('div', { className: 'panel' }, el('h2', 'Can’t load your prices'), el('p', e.message), btn('Try again', () => location.reload())));
     }

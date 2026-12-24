@@ -13,6 +13,7 @@ Recommendations (deals, similar options, picks) also need a well-regarded brand 
 A price turns green only when it's at your target or really low against prices this app (or, for flights, Google) has seen. A store's own "was" price never counts.
 
 - Setup: [SETUP.md](SETUP.md)
+- `setup.json` is a locked copy of the owner's interests and airports. Only their setup code opens it. `tools/seal-setup.mjs` makes it.
 - Tests: `npm test`
 - After changing any app file, raise the number in `sw.js`, or phones keep the old copy.
 - No keys or personal details belong in this repo. Keys live only in Cloudflare's encrypted secrets, and what you track lives only in your helper.
