@@ -44,7 +44,7 @@ test('product pages: tidy data, variants, sold out, and plain tags', () => {
   assert.equal(readProduct(ld(two)).price, 199);
   assert.equal(readProduct(ld(two), 'https://s.com/p?variant=22').price, 249);
   assert.equal(readProduct(ld(two)).title, 'Putter & Cover');
-  assert.deepEqual(readProduct(ld({ '@graph': [{ '@type': 'WebPage' }, { '@type': ['Product'], name: 'A', offers: { '@type': 'AggregateOffer', lowPrice: 20, priceCurrency: 'USD', availability: 'https://schema.org/OutOfStock' } }] })), { title: 'A', price: 20, currency: 'USD', out: true });
+  assert.deepEqual(readProduct(ld({ '@graph': [{ '@type': 'WebPage' }, { '@type': ['Product'], name: 'A', offers: { '@type': 'AggregateOffer', lowPrice: 20, priceCurrency: 'USD', availability: 'https://schema.org/OutOfStock' } }] })), { title: 'A', image: '', price: 20, currency: 'USD', out: true });
   assert.equal(readProduct('<script type="application/ld+json">{broken</script><meta content="54.99" property="product:price:amount"><meta property="og:title" content="Balls">').price, 54.99);
   assert.equal(readProduct('<title>Nothing here</title>').price, null);
 });
@@ -342,4 +342,42 @@ test('the best deals come first, ahead of newer and better liked but ordinary on
   assert.equal(deals[0].id, 'f');
   assert.equal(deals.at(-1).id, 'plain', 'newest and in a favorite interest, but not much of a deal');
   assert.equal(deals.find((d) => d.id === 'pick').badge, 'DealNews editors’ pick');
+});
+
+const DN = (title, id, more = '') => `<item><title>${title}</title><link>https://www.dealnews.com/${id}</link><pubDate>${new Date().toUTCString()}</pubDate><description>&lt;img src="https://d.dlnws.com/x.jpg"&gt;&lt;p&gt;That's &lt;b&gt;$15 less&lt;/b&gt; than elsewhere &amp;amp; ships free.&lt;/p&gt;</description>${more}</item>`;
+const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+test('deals carry a picture, a description and the seller, and ended ones drop off', async () => {
+  const env = makeEnv();
+  const feedXml = `<rss>${DN('Titleist Pro V1 golf balls', 'a', '<dealnews:retailer>Woot</dealnews:retailer><dealnews:price>39.99</dealnews:price><dealnews:curatorPick>1</dealnews:curatorPick><media:content url="https://d.dlnws.com/a.jpg?h=250&amp;w=124"/>')}${DN('Callaway golf balls for $20', 'b')}${DN('Srixon golf balls for $9', 'old', '<dealnews:expires>Mon, 01 Jan 2024 00:00:00 GMT</dealnews:expires>')}${DN('Titleist golf balls for $5', 'ebay', '<dealnews:retailer>eBay</dealnews:retailer>')}</rss>`;
+  await online([['dealnews', feedXml], ['d.dlnws.com', () => new Response(PNG, { headers: { 'Content-Type': 'image/jpeg' } })]], async (asked) => {
+    const { data } = await call(env, '/feeds', { body: {} });
+    assert.deepEqual(data.deals.map((d) => d.id.split('/').pop()).sort(), ['a', 'b']);
+    const a = data.deals.find((d) => d.id.endsWith('/a'));
+    assert.deepEqual([a.price, a.seller, a.pick, a.pic, a.about], [39.99, 'Woot', true, true, 'That\'s $15 less than elsewhere & ships free.']);
+    assert.ok(!JSON.stringify(data.deals).includes('dlnws'), 'the app never sees outside picture addresses');
+    const res = await worker.fetch(new Request(`https://h.example.workers.dev/picture/deal/${encodeURIComponent(a.id)}`, { headers: { Authorization: `Bearer ${env.ACCESS_CODE}` } }), env);
+    assert.deepEqual([res.status, res.headers.get('Content-Type'), (await res.arrayBuffer()).byteLength], [200, 'image/jpeg', 8]);
+    assert.equal(asked.at(-1).url, 'https://d.dlnws.com/a.jpg?h=250&w=124');
+    assert.equal((await call(env, `/picture/deal/${encodeURIComponent('https://evil.com/x.jpg')}`)).status, 404, 'only pictures it already knows');
+    assert.equal((await call(env, `/picture/deal/${encodeURIComponent(a.id)}`, { code: 'nope' })).status, 401);
+  });
+});
+
+test('pictures: other kinds of files are refused, and a store find without one can be filled in', async () => {
+  const env = makeEnv();
+  let image = {};
+  await online([['google_shopping', () => shop(...['A', 'B', 'C'].map((x) => [`Titleist Golf Balls ${x}`, 30, 'Walmart', { extracted_old_price: 60, ...image }]))], ['pics.example.com', () => new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } })]], async () => {
+    await call(env, '/config', { body: { interests: [{ id: 'golf', name: 'Golf', words: ['golf'], finds: ['golf balls', 'golf bag'] }] } });
+    await env.shelf.checkArea('golf');
+    let { data } = await call(env, '/state');
+    assert.equal(data.deals[0].pic, false);
+    image = { thumbnail: 'https://pics.example.com/1.svg' };
+    ({ data } = await call(env, '/areas/golf', { body: { find: 'golf balls' } }));
+    assert.deepEqual([data.deals.length, data.deals[0].pic, env.map.get('area:golf').turn], [3, true, 1]);
+    assert.equal((await call(env, `/picture/deal/${encodeURIComponent(data.deals[0].id)}`)).status, 404);
+    image = { thumbnail: 'http://localhost/x.png' };
+    await call(env, '/areas/golf', { body: { find: 'golf balls' } });
+    assert.equal((await call(env, '/state')).data.deals[0].pic, false);
+  });
 });

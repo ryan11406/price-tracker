@@ -109,6 +109,13 @@ dialog::backdrop { background:rgb(0 0 0 / .5); }
 .big.good p { color:var(--good); font-weight:600; } .big.good small { font-weight:400; }
 .big small { display:block; }
 :is(dialog, .group) .small { margin-inline:0; }
+/* Product photos are nearly all shot on white, so they sit on white in dark mode too. */
+.picture { display:grid; place-items:center; height:220px; margin:0 0 12px; border-radius:5px; background:var(--well); overflow:hidden; }
+.picture.ready { background:#fff; }
+.picture img { display:block; width:100%; height:220px; object-fit:contain; }
+.about { margin:0 0 10px; font-size:.97rem; overflow-wrap:anywhere; }
+.about small { display:block; margin-top:4px; }
+.gap-below { margin-bottom:12px; }
 dialog .section { margin:20px 0 4px; }
 .offer { display:flex; align-items:center; gap:10px; min-height:52px; padding:8px 0; border-top:1px solid var(--line); }
 button.offer { color:var(--ink); width:100%; padding:8px 0; border-radius:0; background:none; font-weight:400; text-align:left; }

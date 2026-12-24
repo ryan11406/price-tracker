@@ -31,6 +31,13 @@ const itemRow = (i) => {
 };
 const routeRow = (r) => label({ title: `${leavesText(r)} to ${r.name || AIRPORTS[r.to] || r.to}`, price: r.price, good: r.verdict.good, extra: spark(r.history), lines: [r.past ? 'This trip has passed' : r.price ? r.verdict.text : r.none ? 'No flights found for these dates' : 'Waiting for its first check', comma(datesText(r.out, r.back), r.price ? stopsText(r.stops).toLowerCase() : '')], onclick: () => openRoute(r.id) });
 const tripRow = (t) => label({ title: comma(t.name, t.country === 'United States' ? '' : t.country), price: t.price, good: t.verdict.good, lines: [t.verdict.why === 'new' ? null : t.verdict.text, comma(datesText(t.out, t.back)), comma(stopsText(t.stops), hoursText(t.minutes), t.airline)], onclick: () => openTrip(t) });
+// A picture with its space held while it loads, so nothing jumps. If there isn't one, the space closes up.
+function picturePart(kind, id, title) {
+  const box = el('div', { className: 'picture' });
+  const gone = () => box.remove();
+  app.picture(kind, id).then((src) => { const img = el('img', { alt: title, onload: () => box.classList.add('ready'), onerror: gone }); img.src = src; box.append(img); }, gone);
+  return box;
+}
 const cut = (d) => Math.round((1 - d.price / d.was) * 100);
 const proofText = (d) => (d.proof === 'seen' ? `${cut(d)}% drop, was ${dollars(d.was)}` : d.was ? `Store says ${cut(d)}% off ${dollars(d.was)}` : d.badge || null);
 const dealRow = (d) => label({ title: d.title, price: d.price, tag: d.price ? null : 'See deal', good: d.proof === 'seen', lines: [d.like ? `Like the ${d.why.join(' and ')} deals you open` : null, d.plain ? 'No brand Haggle recognizes' : null, proofText(d), comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at))], onclick: () => openDeal(d) });
@@ -87,8 +94,11 @@ function openDeal(d) {
   learned('open', d);
   const go = openLink('Open deal', d.link);
   go.addEventListener('click', () => learned('go', d));
+  const again = d.find && !d.pic && d.areas[0] ? btn('Load picture, uses 1 search', () => run(again, async () => { await send(`/areas/${d.areas[0]}`, { find: d.find }); const now = app.state.deals.find((x) => x.id === d.id); if (now?.pic) openDeal(now); else { again.remove(); toast('No picture for this one'); } }), 'quiet wide gap-below') : null;
   sheet(d.title,
+    d.pic ? picturePart('deal', d.id, d.title) : again,
     el('div', { className: 'big' + (d.proof === 'seen' ? ' good' : '') }, d.price ? priceText(d.price) : null, el('p', {}, proofText(d) || `${d.find ? 'At' : 'Posted on'} ${d.source}`, el('small', ago(d.at)))),
+    d.about ? el('p', { className: 'about' }, d.about.length >= 500 ? `${d.about.replace(/\s+\S*$/, '')}…` : d.about, el('small', `From ${d.source}`)) : null,
     d.proof === 'store' ? el('p', { className: 'small' }, 'That earlier price is the store’s own claim. Haggle hasn’t seen it charge that much.') : null,
     d.source !== 'The Flight Deal' && !d.find ? el('p', { className: 'small' }, 'Posted deals can end at any time. Check the price on the store’s page.') : null,
     d.brand ? null : d.plain ? el('p', { className: 'small' }, 'This title doesn’t name a brand on your good list, so it only shows under Everything.') : null,
@@ -134,6 +144,7 @@ export function openItem(id) {
     priceText(o.price),
     o.own ? null : btn('✕', async (e) => { if (await run(e.target, () => send(`/items/${id}/not`, { title: o.title }))) { openItem(id); toast('Removed. It won’t come back.'); } }, 'round', `Not right: ${o.title}`));
   sheet(i.name,
+    i.pic ? picturePart('item', i.id, i.name) : null,
     bigPrice(i, best ? `at ${best.store}` : ''),
     i.target && !i.verdict.good && i.price ? el('p', { className: 'small' }, `Your target is ${dollars(i.target)}, ${dollars(Math.round((i.price - i.target) * 100) / 100)} away.`) : null,
     historyPart(i),
@@ -245,7 +256,7 @@ function openTrip(t) {
     await send(`/routes/${id}/check`, {});
     openRoute(id);
   }), t.link ? 'quiet' : '');
-  sheet(comma(t.name, t.country), bigPrice(t, `round trip from ${codes(from)}`),
+  sheet(comma(t.name, t.country), t.pic ? picturePart('trip', `${t.length}:${t.code}`, t.name) : null, bigPrice(t, `round trip from ${codes(from)}`),
     el('p', { className: 'small' }, comma(datesText(t.out, t.back), stopsText(t.stops).toLowerCase(), hoursText(t.minutes), t.airline)),
     el('p', { className: 'small' }, 'This is the cheapest it found for this trip length. Follow it to compare with Google’s usual range and get told if it drops. That uses one search.'),
     actions(t.out ? follow : null, t.link ? openLink('Open in Google', t.link) : null));

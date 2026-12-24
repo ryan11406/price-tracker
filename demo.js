@@ -10,9 +10,9 @@ export function sampleState() {
   const now = Date.now();
   const offer = (store, price, hours = 3, more = {}) => ({ title: 'Sample listing', store, price, link, known: true, at: now - hours * HOUR_MS, ...more });
   const other = (title, store, price, rating, reviews) => ({ title, store, price, rating, reviews, link, brand: null, at: now - 30 * HOUR_MS });
-  const item = (id, name, area, price, history, verdict, offers, similar, more = {}) => ({ id, name, area, price, history, verdict, offers, unsure: [], similar, added: now, url: null, like: 'golf balls', target: null, used: false, quiet: false, wide: true, searched: now, ...more });
-  const trip = (code, name, country, price, out, len, stops, minutes, airline, verdict = { good: false, why: 'usual', text: 'About the usual price', usual: price, seen: 9 }) => ({ code, name, country, price, out: inDays(out), back: inDays(out + len), stops, minutes, airline, link, length: 'week', verdict });
-  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, badge: null, like: false, why: null, ...more });
+  const item = (id, name, area, price, history, verdict, offers, similar, more = {}) => ({ id, name, area, price, history, verdict, offers, unsure: [], similar, added: now, url: null, like: 'golf balls', target: null, used: false, quiet: false, wide: true, searched: now, pic: true, ...more });
+  const trip = (code, name, country, price, out, len, stops, minutes, airline, verdict = { good: false, why: 'usual', text: 'About the usual price', usual: price, seen: 9 }) => ({ code, name, country, price, out: inDays(out), back: inDays(out + len), stops, minutes, airline, link, length: 'week', pic: true, verdict });
+  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, badge: null, pic: true, about: 'A short description from the deal post shows here, so you know what it is before you open it.', find: null, like: false, why: null, ...more });
   return {
     now, enough: 4, ticked: now - 2 * HOUR_MS, trouble: null, toStart: 0, dropped: 3, unbranded: 1, ready: { search: true, push: false },
     config: {
@@ -51,6 +51,8 @@ export function sampleState() {
     budget: { areaDays: 5, limit: 250, left: 183, perDay: 7, used: 4, day: dayAgo(0), month: dayAgo(0).slice(0, 7), exact: now }, feeds: [{ name: 'DealNews, newest', at: now - 2 * HOUR_MS, ok: true, count: 40 }, { name: 'The Flight Deal, Los Angeles', at: now - 2 * HOUR_MS, ok: true, count: 10 }],
   };
 }
+
+export const samplePicture = async () => `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220"><rect width="400" height="220" fill="#fff"/><g fill="none" stroke="#8a949c" stroke-width="5"><rect x="140" y="50" width="120" height="90" rx="10"/><path d="M140 120l34-32 28 26 20-16 38 34"/><circle cx="226" cy="76" r="9"/></g><text x="200" y="180" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#525b63">Product photo goes here</text></svg>')}`;
 
 // Lets you try the buttons. Nothing is saved, and nothing is looked up.
 export async function sampleApi(app, path, body, method) {

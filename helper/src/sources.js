@@ -11,6 +11,8 @@ export const plainText = (text) => String(text ?? '').replace(/<!\[CDATA\[|\]\]>
   return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' ';
 }).replace(/\s+/g, ' ').trim();
 const money = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/[^\d.]/g, '')); return n > 0 && n < 1e6 ? Math.round(n * 100) / 100 : null; };
+// Pictures are only ever taken from ordinary https addresses.
+export const imageLink = (v) => { try { return publicPage(plainText(v)).href; } catch { return null; } };
 export const webLink = (v) => { try { const u = new URL(v); return ['https:', 'http:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
 
 // ---- SerpApi ----
@@ -41,7 +43,7 @@ export async function shopping(env, q) {
   const seen = new Set();
   return rows.map((r) => ({
     id: String(r.product_id || `${r.source}|${r.title}`), title: plainText(r.title).slice(0, 200), price: money(r.extracted_price ?? r.price), was: money(r.extracted_old_price ?? r.old_price),
-    store: plainText(r.source).slice(0, 60), link: webLink(r.link) || webLink(r.product_link), rating: Number(r.rating) || null, reviews: Number(r.reviews) || 0, used: !!r.second_hand_condition,
+    store: plainText(r.source).slice(0, 60), link: webLink(r.link) || webLink(r.product_link), rating: Number(r.rating) || null, reviews: Number(r.reviews) || 0, used: !!r.second_hand_condition, image: imageLink(r.thumbnail || r.serpapi_thumbnail),
   })).filter((r) => { const key = `${r.id}|${r.store}`; if (!r.title || !r.price || !r.link || seen.has(key)) return false; seen.add(key); return true; });
 }
 
@@ -51,7 +53,7 @@ export async function explore(env, { from, length, vibe, nonstop }) {
   const data = await serp(env, { engine: 'google_travel_explore', departure_id: from, currency: 'USD', travel_duration: LENGTHS[length], ...(VIBES[vibe] ? { interest: VIBES[vibe] } : {}), ...(nonstop ? { stops: 1 } : {}) });
   return (data.destinations || []).map((d) => ({
     code: d.destination_airport?.code || null, name: plainText(d.name).slice(0, 60), country: plainText(d.country).slice(0, 60), price: money(d.flight_price),
-    out: d.start_date || null, back: d.end_date || null, stops: Number.isFinite(d.number_of_stops) ? d.number_of_stops : null, minutes: Number(d.flight_duration) || null, airline: plainText(d.airline).slice(0, 40), link: webLink(d.link),
+    out: d.start_date || null, back: d.end_date || null, stops: Number.isFinite(d.number_of_stops) ? d.number_of_stops : null, minutes: Number(d.flight_duration) || null, airline: plainText(d.airline).slice(0, 40), link: webLink(d.link), image: imageLink(d.thumbnail),
   })).filter((d) => d.code && d.name && d.price);
 }
 
@@ -102,7 +104,7 @@ export function readProduct(html, link = '') {
       if (!offers.length) continue;
       const mine = (variant && offers.filter((o) => o.url.includes(variant))) || [];
       const pick = (mine.length ? mine : offers).sort((a, b) => a.out - b.out || a.price - b.price)[0];
-      return { title: plainText(p.name).slice(0, 200), price: pick.price, currency: pick.currency, out: pick.out };
+      return { title: plainText(p.name).slice(0, 200), image: [p.image].flat().map((x) => x?.url || x).find((x) => typeof x === 'string') || '', price: pick.price, currency: pick.currency, out: pick.out };
     }
   }
   const head = html.slice(0, 400000);
@@ -112,7 +114,7 @@ export function readProduct(html, link = '') {
   };
   const title = meta('og:title') || plainText(/<title[^>]*>([^<]*)/i.exec(head)?.[1]);
   const price = money(meta('product:price:amount') || meta('og:price:amount') || meta('price'));
-  return { title: title.slice(0, 200), price, currency: meta('product:price:currency') || meta('og:price:currency') || 'USD', out: /out/i.test(meta('product:availability') || meta('og:availability')) };
+  return { title: title.slice(0, 200), image: meta('og:image'), price, currency: meta('product:price:currency') || meta('og:price:currency') || 'USD', out: /out/i.test(meta('product:availability') || meta('og:availability')) };
 }
 
 export async function page(link) {
@@ -139,7 +141,9 @@ export async function page(link) {
   reader.cancel().catch(() => {});
   const got = readProduct(html, url.href);
   if (got.price && got.currency !== 'USD') throw new Problem(422, `That page is priced in ${String(got.currency).slice(0, 5)}, not dollars.`);
-  return { ...got, store: url.hostname.replace(/^(www|shop|store)\./, ''), link: url.href };
+  let image = null;
+  try { image = imageLink(new URL(plainText(got.image), url).href); } catch { /* no usable picture */ }
+  return { ...got, image: got.image ? image : null, store: url.hostname.replace(/^(www|shop|store)\./, ''), link: url.href };
 }
 
 // ---- Public deal feeds, which these sites publish for readers like this one ----
@@ -178,9 +182,14 @@ export function readFeed(xml) {
     if (!title || !link) continue;
     const at = Date.parse(tag('pubDate'));
     // Some feeds name the seller, as "Store: Brownells".
-    const seller = plainText(/Store:\s*(?:<[^>]*>\s*)*([^<]{2,60})/.exec(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>'))?.[1]) || null;
+    const open = m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+    const image = imageLink(/<media:(?:content|thumbnail)\b[^>]*\burl=["']([^"']+)/i.exec(m[1])?.[1] || /<img\b[^>]*\bsrc=["']([^"']+)/i.exec(open)?.[1] || '');
+    const seller = tag('dealnews:retailer') || plainText(/Store:\s*(?:<[^>]*>\s*)*([^<]{2,60})/.exec(open)?.[1]) || null;
+    const ends = Date.parse(tag('dealnews:expires'));
+    const said = titlePrice(title);
+    const listed = money(tag('dealnews:price'));
     const topics = [...m[1].matchAll(/<category\b[^>]*>([\s\S]*?)<\/category>/g)].map((c) => plainText(c[1])).join(', ').slice(0, 300);
-    out.push({ title, link, at: Number.isNaN(at) ? null : at, ...titlePrice(title), text: tag('description').slice(0, 240), seller, topics });
+    out.push({ title, link, at: Number.isNaN(at) ? null : at, price: said.price ?? listed, was: said.was, text: plainText(plainText(/<description\b[^>]*>([\s\S]*?)<\/description>/.exec(m[1])?.[1])).slice(0, 500), seller, topics, image, ends: Number.isNaN(ends) ? null : ends, chosen: /^(?:1|true|yes|y)$/i.test(tag('dealnews:curatorPick')) });
     if (out.length >= 60) break;
   }
   return out;
@@ -193,4 +202,14 @@ export async function feed({ link, only }) {
   const rows = readFeed(await res.text()).filter((r) => !only || only.test(r.topics) || only.test(r.title));
   if (!rows.length) throw new Problem(502, 'Nothing readable in it');
   return rows;
+}
+
+// Fetches one picture. The address always comes from a price source, never from a request.
+export async function picture(link) {
+  const res = await fetch(publicPage(link), { signal: AbortSignal.timeout(15000), headers: { Accept: 'image/*', 'User-Agent': AGENT } }).catch(() => null);
+  const type = /^image\/(?:jpeg|jpg|png|webp|gif|avif)/i.exec(res?.headers.get('Content-Type') || '')?.[0];
+  if (!res?.ok || !type || Number(res.headers.get('Content-Length') || 0) > 5_000_000) throw new Problem(404, 'No picture for this one.');
+  const bytes = await res.arrayBuffer();
+  if (bytes.byteLength > 5_000_000) throw new Problem(404, 'No picture for this one.');
+  return new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=604800' } });
 }

@@ -4,7 +4,7 @@ import { recall, keep } from './store.js';
 import { useApp, drawDeals, drawItems, drawFlights, addSheet, openItem, openRoute, findTrips } from './screens.js';
 import { drawSettings } from './settings.js';
 import { openSetup, mergeSetup } from './setup.js';
-import { sampleState, sampleApi } from './demo.js';
+import { sampleState, sampleApi, samplePicture } from './demo.js';
 
 const TABS = { deals: drawDeals, items: drawItems, flights: drawFlights, settings: () => drawSettings(app, app.focus) };
 let tab = 'deals';
@@ -24,8 +24,26 @@ async function callHelper(path, body, method) {
   return data;
 }
 
+// Pictures come through the helper, so stores never see you looking. Kept in memory while the app is open.
+const pictures = new Map();
+async function getPicture(kind, id) {
+  const key = `${kind}/${encodeURIComponent(id)}`;
+  if (!pictures.has(key)) {
+    const load = async () => {
+      const [url, code] = await Promise.all([recall('url'), recall('code')]);
+      const res = await fetch(`${url}/picture/${key}`, { headers: { Authorization: `Bearer ${code}` }, signal: AbortSignal.timeout(20000) });
+      if (!res.ok) throw new Error('No picture');
+      return URL.createObjectURL(await res.blob());
+    };
+    pictures.set(key, load().catch((e) => { pictures.delete(key); throw e; }));
+    if (pictures.size > 60) { const [old, made] = pictures.entries().next().value; pictures.delete(old); made.then((u) => URL.revokeObjectURL(u), () => {}); }
+  }
+  return pictures.get(key);
+}
+
 const app = {
   state: null, sample: true, focus: null,
+  picture: (kind, id) => (app.sample ? samplePicture() : getPicture(kind, id)),
   api: (...args) => (app.sample ? sampleApi(app, ...args) : callHelper(...args)),
   redraw() {
     $('view').replaceChildren(...TABS[tab]().flat(3).filter(Boolean));

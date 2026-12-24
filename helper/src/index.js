@@ -32,7 +32,7 @@ export default {
       if (['/guess', '/tick'].includes(pathname)) return say(404, 'Not found.');
       if (Number(request.headers.get('Content-Length') || 0) > 8_000_000) return say(413, 'Too large.');
       const res = await ask(env, pathname, request.method, request.method === 'POST' ? await request.text() : null);
-      return new Response(res.body, { status: res.status, headers: { ...headers, 'Content-Type': 'application/json' } });
+      return new Response(res.body, { status: res.status, headers: { ...headers, 'Content-Type': res.headers.get('Content-Type') || 'application/json', ...(res.ok && res.headers.get('Cache-Control') ? { 'Cache-Control': res.headers.get('Cache-Control') } : {}) } });
     } catch {
       return say(500, 'The helper had a problem. Try again.');
     }

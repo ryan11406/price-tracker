@@ -1,7 +1,7 @@
 // Which stores count. By default only well-known retailers and brands' own stores do, and marketplace sellers never do.
 // This is a list of familiar names, not a guarantee. You can add or remove stores in the app.
 const NAMES = `
-Amazon, Walmart, Target, Best Buy, Costco, Costco Wholesale, Sam's Club, BJ's Wholesale Club, Home Depot, Lowe's, Ace Hardware, Harbor Freight, Harbor Freight Tools, Menards, Tractor Supply, Tractor Supply Co, Northern Tool, Northern Tool + Equipment, Grainger, McMaster-Carr, Acme Tools, Ohio Power Tool, Tool Nut, KC Tool, Zoro, Rockler, Woodcraft,
+Amazon, Woot, Woot! An Amazon Company, Walmart, Target, Best Buy, Costco, Costco Wholesale, Sam's Club, BJ's Wholesale Club, Home Depot, Lowe's, Ace Hardware, Harbor Freight, Harbor Freight Tools, Menards, Tractor Supply, Tractor Supply Co, Northern Tool, Northern Tool + Equipment, Grainger, McMaster-Carr, Acme Tools, Ohio Power Tool, Tool Nut, KC Tool, Zoro, Rockler, Woodcraft,
 Macy's, Kohl's, Nordstrom, Nordstrom Rack, Bloomingdale's, JCPenney, Dillard's, Saks Fifth Avenue, Saks OFF 5TH, Neiman Marcus, T.J. Maxx, Marshalls, Belk, QVC, HSN, Zappos, DSW, Famous Footwear, Foot Locker, Finish Line, JD Sports,
 B&H Photo, B&H Photo Video, B&H, B&H Photo-Video-Audio, Adorama, Newegg, Micro Center, Crutchfield, GameStop, Staples, Office Depot, Monoprice, Apple, Samsung, Google Store, Microsoft, Microsoft Store, Dell, HP, Lenovo, ASUS, Acer, LG, Sony, Bose, Sonos, Logitech, Razer, Corsair, Anker, UGREEN, Garmin, GoPro, Verizon, AT&T, T-Mobile, Keychron, Framework, System76, Central Computers,
 DJI, DJI Store, Autel Robotics, GetFPV, RaceDayQuads, Drone Nerds,

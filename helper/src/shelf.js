@@ -1,6 +1,6 @@
 // Your watch list, its price history, and the schedule that keeps both current.
 // Searches are the scarce part (250 a month free), so they are paced through the month and the most overdue goes first.
-import { Problem, account, shopping, explore, flights, page, publicPage, feed, fareFeed, sourceName, DEAL_FEEDS, EXTRA_FEEDS, LENGTHS, VIBES, webLink } from './sources.js';
+import { Problem, account, shopping, explore, flights, page, publicPage, picture, feed, fareFeed, sourceName, DEAL_FEEDS, EXTRA_FEEDS, LENGTHS, VIBES, webLink } from './sources.js';
 import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, telling, dealWorth, isUsed, ENOUGH } from './match.js';
 import { goodBrand, sameBrand } from './brands.js';
 import { trust, onMarket, plainName } from './trust.js';
@@ -60,6 +60,7 @@ const gentle = (v) => Math.sign(v) * Math.log2(1 + Math.abs(v));
 const counts = (store, c) => c.stores?.strict === false || trust(store, c.stores?.trusted) === 'ok';
 // Worth recommending: a store that counts, and a brand with a name to protect.
 const worthy = (r, c) => counts(r.store, c) && goodBrand(r.title, c.brands, true).ok;
+const itemImage = (i) => i?.offers?.find((o) => o.image)?.image || null;
 const id8 = () => crypto.randomUUID().slice(0, 8);
 const dollars = (n) => '$' + (Number.isInteger(n) ? n.toLocaleString('en-US') : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
@@ -72,7 +73,8 @@ export class Shelf {
       const raw = request.method === 'POST' ? await request.text() : '';
       let body = {};
       try { body = raw ? JSON.parse(raw) : {}; } catch { throw new Problem(400, 'That didn’t arrive in one piece. Try again.'); }
-      return Response.json(await this.route(request.method, url.pathname, body ?? {}, url.searchParams));
+      const out = await this.route(request.method, url.pathname, body ?? {}, url.searchParams);
+      return out instanceof Response ? out : Response.json(out);
     } catch (e) {
       const mine = e instanceof Problem;
       return Response.json({ error: mine ? e.message : 'The helper had a problem. Try again.' }, { status: mine ? e.status : 500 });
@@ -81,6 +83,7 @@ export class Shelf {
 
   async route(method, path, body, query) {
     const [, head, id, act] = path.split('/');
+    if (method === 'GET' && head === 'picture' && act) return picture(await this.pictureOf(id, decodeURIComponent(act)));
     const at = `${method} /${head}${id ? '/:id' : ''}${act ? `/${act}` : ''}`;
     switch (at) {
       case 'POST /guess': return { ok: await this.guess(query.get('who')) };
@@ -88,7 +91,7 @@ export class Shelf {
       case 'GET /ping': return { ok: true, ready: { search: !!this.env.SERPAPI_KEY } };
       case 'GET /state': return this.state();
       case 'POST /config': { const old = await this.config(); const next = cleanConfig(body, old); await this.s.put('config', next); if (next.flights.from !== old.flights.from) await this.forgetTrips(); return this.state(); }
-      case 'POST /page': { const got = await page(body.url); return { ...got, known: trust(got.store, (await this.config()).stores?.trusted) === 'ok' }; }
+      case 'POST /page': { const got = await page(body.url); return { ...got, image: undefined, known: trust(got.store, (await this.config()).stores?.trusted) === 'ok' }; }
       case 'POST /brands': return this.setBrands(body);
       case 'POST /stores': return this.setStores(body);
       case 'POST /items': return this.saveItem(null, body);
@@ -101,6 +104,7 @@ export class Shelf {
       case 'POST /routes/:id/check': await this.manual(() => this.checkRoute(id)); return this.state();
       case 'DELETE /routes/:id': await this.drop('route', id); return this.state();
       case 'POST /trips': await this.manual(async () => this.checkTrips(text(body.length, 10) in LENGTHS ? body.length : (await this.config()).flights.lengths[0])); return this.state();
+      case 'POST /areas/:id': await this.manual(() => this.checkArea(id, false, text(body.find, 60))); return this.state();
       case 'POST /start': await this.firstRound(); return this.state();
       case 'POST /feeds': await this.readFeeds(); return this.state();
       case 'POST /hide': await this.s.put('hidden', [text(body.id, 300), ...((await this.s.get('hidden')) || [])].slice(0, 400)); return this.state();
@@ -116,6 +120,18 @@ export class Shelf {
       case 'DELETE /data': await this.s.deleteAll(); return { ok: true };
       default: throw new Problem(404, 'Not found.');
     }
+  }
+
+  // Where a picture lives, looked up from what's already saved. The app only ever sends an id.
+  async pictureOf(kind, id) {
+    let link = null;
+    if (kind === 'deal') {
+      link = ((await this.s.get('posts')) || []).find((p) => p.id === id)?.image;
+      for (const a of link ? [] : (await this.config()).interests) link ||= (await this.s.get(`area:${a.id}`))?.finds.find((f) => f.id === id)?.image;
+    } else if (kind === 'item') link = itemImage(await this.s.get(`item:${id}`));
+    else if (kind === 'trip') { const [length, code] = id.split(':'); link = (await this.s.get(`trips:${length}`))?.rows.find((t) => t.code === code)?.image; }
+    if (!link) throw new Problem(404, 'No picture for this one.');
+    return link;
   }
 
   // ---- Small storage helpers ----
@@ -272,7 +288,7 @@ export class Shelf {
       const got = await page(item.url);
       item.pageNote = got.price ? (got.out ? 'Out of stock' : null) : 'No price could be read from this page.';
       item.offers = item.offers.filter((o) => !o.own);
-      if (got.price) item.offers.push({ title: got.title || item.name, price: got.price, store: got.store, link: item.url, own: true, out: got.out, at: Date.now() });
+      if (got.price) item.offers.push({ title: got.title || item.name, price: got.price, store: got.store, link: item.url, image: got.image, own: true, out: got.out, at: Date.now() });
     } catch (e) { item.pageNote = e instanceof Problem ? e.message : 'The page couldn’t be read.'; }
     await this.settle(item);
   }
@@ -289,7 +305,7 @@ export class Shelf {
     for (const r of rows) {
       if (not.has(r.title) || (r.used && !item.used)) continue;
       const kind = compare(item.name, r.title, { used: item.used });
-      if (kind === 'same') same.push({ title: r.title, price: r.price, store: r.store, link: r.link, at: now });
+      if (kind === 'same') same.push({ title: r.title, price: r.price, store: r.store, link: r.link, image: r.image, at: now });
       else if (kind === 'similar') like.push(r);
     }
     item.offers = [...item.offers.filter((o) => o.own), ...(item.wide ? same : [])];
@@ -321,20 +337,21 @@ export class Shelf {
   async search(q, auto) { await this.spend(auto); return shopping(this.env, q); }
 
   // ---- Interest areas: going rates, and real drops in them ----
-  async checkArea(id, auto) {
+  async checkArea(id, auto, again) {
     const area = (await this.config()).interests.find((a) => a.id === id);
     if (!area?.finds.length) return;
     const c = await this.config();
     const { zone } = c;
     const guide = (await this.s.get(`area:${id}`)) || { at: 0, turn: 0, rates: {}, finds: [] };
-    const q = area.finds[guide.turn % area.finds.length];
-    guide.turn += 1;
+    // again repeats one phrase, to fill in what an earlier search didn't save. It doesn't use up a turn.
+    const q = area.finds.includes(again) ? again : area.finds[guide.turn % area.finds.length];
+    guide.turn += q === again ? 0 : 1;
     guide.at = Date.now();
     await this.s.put(`area:${id}`, guide);
     let found;
     try { found = await this.search(q, auto); } catch (e) {
       // Nothing was found out, so this one keeps its place in line.
-      await this.s.put(`area:${id}`, { ...guide, at: 0, turn: guide.turn - 1 });
+      await this.s.put(`area:${id}`, { ...guide, at: again ? guide.at : 0, turn: guide.turn - (again ? 0 : 1) });
       throw e;
     }
     const rows = found.filter((r) => !r.used && !isUsed(r.title) && worthy(r, c) && compare(q, r.title) && !skipped(r.title, area));
@@ -345,7 +362,7 @@ export class Shelf {
       const before = seen[r.id]?.[0];
       // Either this app saw it cost more, or the store claims it did. The app shows which.
       const fell = before && r.price <= before * 0.9;
-      if (fell || (r.was && r.price <= r.was * 0.8)) finds.push({ id: r.id, title: r.title, price: r.price, was: fell ? before : r.was, proof: fell ? 'seen' : 'store', store: r.store, link: r.link, at: now, find: q });
+      if (fell || (r.was && r.price <= r.was * 0.8)) finds.push({ id: r.id, title: r.title, price: r.price, was: fell ? before : r.was, proof: fell ? 'seen' : 'store', store: r.store, link: r.link, image: r.image, at: now, find: q });
       seen[r.id] = [Math.max(before && now - seen[r.id][1] < 60 * DAY ? before : 0, r.price), now];
     }
     guide.finds = finds.sort((a, b) => b.at - a.at).slice(0, 30);
@@ -458,11 +475,13 @@ export class Shelf {
     // The same post can be in two feeds. The first one wins.
     for (const p of fresh) {
       const old = before.get(p.id);
+      if (old) for (const k of ['image', 'text', 'seller', 'price', 'ends', 'chosen', 'topics']) if (p[k] && k !== 'price') old[k] = p[k]; else if (k === 'price') old.price ??= p.price;
       if (!old) { before.set(p.id, p); added.push(p); } else if (old.from === 'dn-new' && p.from.startsWith('dn-')) old.from = p.from;
     }
     await this.s.put('posts', [...before.values()].filter((p) => now - p.at < 6 * DAY).sort((a, b) => b.at - a.at).slice(0, 360));
     await this.s.put('feeds', status);
     await this.s.put('feedsAt', now);
+    await this.s.put('feedsV', 2);
     const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && goodBrand(p.title, config.brands).ok && this.areasOf(p, config.interests).length);
     const last = (await this.s.get('dealtold')) || 0;
     if (config.alerts.deals && mine.length && now - last > 20 * HOUR) {
@@ -472,7 +491,7 @@ export class Shelf {
   }
 
   // Editors pick what goes in most of these feeds. Where members post, the seller has to be one that counts.
-  fair(p, c) { return c.stores?.strict === false || (EXTRA_FEEDS[p.from]?.named ? !!p.seller && counts(p.seller, c) : !onMarket(`${p.title} ${p.text}`)); }
+  fair(p, c) { return c.stores?.strict === false || (EXTRA_FEEDS[p.from]?.named ? !!p.seller && counts(p.seller, c) : !onMarket(`${p.title} ${p.seller || ''} ${p.text}`)); }
   areasOf(p, interests) { return [...new Set([...areasFor(p.title, interests), ...interests.filter((a) => a.extra && a.extra === p.from).map((a) => a.id)])]; }
 
   // ---- Learning from what you tap ----
@@ -646,19 +665,19 @@ export class Shelf {
     const items = (await this.all('item')).map((i) => {
       const history = hists.get(`hist:${i.id}`) || [];
       const { told, not, ...rest } = i;
-      return { unsure: [], ...rest, similar: rest.similar.filter((o) => worthy(o, c)).map((o) => ({ ...o, brand: goodBrand(o.title, c.brands, true).brand })), offers: rest.offers.map((o) => ({ ...o, known: trust(o.store, c.stores?.trusted) === 'ok' })), history: history.slice(-180), verdict: judge(history, i.price, i.target, today) };
+      return { unsure: [], ...rest, similar: rest.similar.filter((o) => worthy(o, c)).map((o) => ({ ...o, brand: goodBrand(o.title, c.brands, true).brand })), pic: !!itemImage(i), offers: rest.offers.map(({ image: _i, ...o }) => ({ ...o, known: trust(o.store, c.stores?.trusted) === 'ok' })), history: history.slice(-180), verdict: judge(history, i.price, i.target, today) };
     }).sort((a, b) => b.verdict.good - a.verdict.good || (b.verdict.off || 0) - (a.verdict.off || 0) || b.added - a.added);
     const routes = (await this.all('route')).map(({ told, ...r }) => { const history = hists.get(`hist:${r.id}`) || []; return { ...r, past: r.out <= today, history: history.slice(-180), verdict: this.fareVerdict(r, history, today) }; }).sort((a, b) => a.past - b.past || (a.out < b.out ? -1 : 1));
-    const posts = ((await this.s.get('posts')) || []).filter((p) => !hidden.has(p.id));
+    const posts = ((await this.s.get('posts')) || []).filter((p) => !hidden.has(p.id) && !(p.ends && p.ends < Date.now()));
     const allPosts = posts.filter((p) => p.from !== 'fd');
     const fairPosts = allPosts.filter((p) => this.fair(p, c));
     const judged = new Map(fairPosts.map((p) => [p.id, goodBrand(p.title, c.brands)]));
-    const deals = fairPosts.filter((p) => !judged.get(p.id).avoided).map(({ text: _t, topics: _o, seller, from, was, ...p }) => ({ ...p, ...(was ? { was, proof: 'store' } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, pick: from === 'dn-hot' || from === 'dn-pick', badge: { 'dn-pick': 'DealNews editors’ pick', 'dn-hot': 'Popular on DealNews' }[from] || null, areas: this.areasOf({ ...p, from }, c.interests) }));
+    const deals = fairPosts.filter((p) => !judged.get(p.id).avoided).map(({ text: about, topics: _o, image, ends: _e, chosen, seller, from, was, ...p }) => ({ ...p, ...(was ? { was, proof: 'store' } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, about: about || null, pic: !!image, pick: from === 'dn-hot' || from === 'dn-pick' || !!chosen, badge: { 'dn-pick': 'DealNews editors’ pick', 'dn-hot': 'Popular on DealNews' }[from] || (chosen ? 'DealNews editors’ pick' : null), areas: this.areasOf({ ...p, from }, c.interests) }));
     const rates = [];
     for (const a of c.interests) {
       const guide = await this.s.get(`area:${a.id}`);
       if (!guide) continue;
-      for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && worthy(f, c)) deals.push({ ...f, brand: goodBrand(f.title, c.brands, true).brand, plain: false, source: f.store, seller: f.store, pick: false, areas: [a.id] });
+      for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && worthy(f, c)) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, source: f.store, find: f.find, seller: f.store, pick: false, areas: [a.id] });
       for (const f of a.finds) if (guide.rates[f]?.length) rates.push({ area: a.id, name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => worthy(r, c)) });
     }
     const city = fareFeed(c.flights.from);
@@ -667,19 +686,19 @@ export class Shelf {
     const now = Date.now();
     const budget = await this.budget();
     const strong = Object.entries(taste.words).map(([w, v]) => [w, faded(v, now)]).sort((a, b) => b[1] - a[1]);
-    for (const l of Object.keys(LENGTHS)) { const t = await this.s.get(`trips:${l}`); if (t && c.flights.lengths.includes(l)) trips[l] = t; }
+    for (const l of Object.keys(LENGTHS)) { const t = await this.s.get(`trips:${l}`); if (t && c.flights.lengths.includes(l)) trips[l] = { ...t, rows: t.rows.map(({ image, ...r }) => ({ ...r, pic: !!image })) }; }
     return {
       now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals, taste, c, now),
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
-      fares: posts.filter((p) => p.from === 'fd').map(({ from, seller: _s, topics: _p, ...p }) => ({ ...p, local: !!city.local })),
-      alerts: (await this.s.get('alerts')) || [], budget: { ...budget, areaDays: Math.round(this.areaEvery(c, budget)) }, feeds: Object.values((await this.s.get('feeds')) || {}),
+      fares: posts.filter((p) => p.from === 'fd').map(({ from, seller: _s, topics: _p, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
+      alerts: (await this.s.get('alerts')) || [], budget: { ...budget, areaDays: Math.round(this.areaEvery(c, budget)) }, feeds: (await this.s.get('feedsV')) === 2 ? Object.values((await this.s.get('feeds')) || {}) : [],
       ready: { search: !!this.env.SERPAPI_KEY, push: ((await this.s.get('subs')) || []).length > 0 }, ticked: (await this.s.get('ticked')) || null, trouble: (await this.s.get('trouble')) || null, toStart: (await this.waiting()).length, dropped: allPosts.length - fairPosts.length, unbranded: deals.filter((d) => d.plain).length, enough: ENOUGH,
     };
   }
 
   // ---- Backup. Notification keys and addresses stay here. ----
   async dump() {
-    const skip = /^(vapid|subs|queue|guess:|budget|feeds|posts|trouble|later|ticked|started|firstUsed)/;
+    const skip = /^(vapid|subs|queue|guess:|budget|feeds|posts|trouble|feedsV|feedsAt|later|ticked|started|firstUsed)/;
     return { app: 'haggle', v: 1, at: Date.now(), data: [...(await this.s.list()).entries()].filter(([k]) => !skip.test(k)) };
   }
   async load(box) {
