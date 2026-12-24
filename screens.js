@@ -35,6 +35,16 @@ const proofText = (d) => (d.proof === 'seen' ? `Was ${dollars(d.was)} when last 
 const dealRow = (d) => label({ title: d.title, price: d.price, tag: d.price ? null : 'See deal', good: d.proof === 'seen', lines: [d.like ? `Like the ${d.why.join(' and ')} deals you open` : null, d.plain ? 'No brand Haggle recognizes' : null, proofText(d), comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at))], onclick: () => openDeal(d) });
 
 // ---- Deals ----
+// Says what was looked at and why nothing is showing, so an empty screen is never a mystery.
+function emptyDeals(s) {
+  if (app.looking) return panel('Looking for deals…', 'Reading the latest deal posts. This takes a few seconds.');
+  const look = btn(s.feeds.length ? 'Look again' : 'Look for deals now', () => run(look, () => send('/feeds', {})), 'quiet');
+  if (!s.feeds.length) return panel('Not checked yet', 'Haggle reads the latest deal posts every three hours. You can also look now, which is free.', look);
+  const read = s.feeds.filter((f) => f.ok);
+  if (!read.length) return panel('Couldn’t read any deal sites', 'They may be busy or turning the helper away. Settings, under Searches, shows what each one said.', look);
+  const others = s.deals.length;
+  return panel(view.area === 'mine' ? 'No matches in your interests yet' : 'Nothing here yet', others && view.area !== 'all' ? `Haggle has ${others} other recent deals under Everything. Store searches for your interests take turns over the first few days.` : 'Store searches for your interests take turns over the first few days.', others && view.area !== 'all' ? btn('Show everything', () => { view.area = 'all'; app.redraw(); }, 'quiet') : null, look);
+}
 export function drawDeals() {
   const s = app.state;
   const fresh = s.alerts.filter((a) => !a.seen).length;
@@ -53,7 +63,7 @@ export function drawDeals() {
       const now = r.history.at(-1)[1]; const first = r.history[0][1]; const by = Math.round((now / first - 1) * 100);
       return el('button', { type: 'button', className: 'offer', onclick: () => openRate(r) }, el('span', {}, el('b', r.name), el('small', r.history.length < 2 || Math.abs(by) < 3 ? 'Typical price' : `Typical price, ${by > 0 ? 'up' : 'down'} ${Math.abs(by)}% since ${shortDay(r.history[0][0])}`)), priceText(Math.round(now)));
     })) : null,
-    deals.length ? list(deals.slice(0, view.shown).map(dealRow)) : panel('Nothing here right now', view.area === 'all' ? 'Deal posts are read every three hours.' : 'New deals are matched every three hours. Add more words to an interest to catch more.', btn('Edit interests', () => app.go('settings'), 'quiet')),
+    deals.length ? list(deals.slice(0, view.shown).map(dealRow)) : emptyDeals(s),
     deals.length > view.shown ? btn(`Show ${Math.min(40, deals.length - view.shown)} more`, () => { view.shown += 40; app.redraw(); }, 'quiet wide') : null,
   ];
 }

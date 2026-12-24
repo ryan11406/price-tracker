@@ -54,9 +54,17 @@ const app = {
     if (blank && app.state.ready.search) findTrips().catch(() => {});
     return app.state.config.interests.length;
   },
+  // The first time, don't wait for the schedule: read the deal posts right away.
+  async firstLook() {
+    if (app.sample || !app.state || app.state.feeds.length || app.looking) return;
+    app.looking = true;
+    app.redraw();
+    try { app.state = await callHelper('/feeds', {}); } catch { /* the button on the Deals screen tries again */ } finally { app.looking = false; app.redraw(); }
+  },
   async refresh() {
     try { app.state = await app.api('/state'); offline = ''; } catch (e) { offline = e.message; if (!app.state) throw e; }
     app.redraw();
+    app.firstLook();
   },
 };
 useApp(app);

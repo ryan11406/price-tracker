@@ -1,6 +1,6 @@
 // Keeps the app on the phone so it opens with no signal, and shows alerts.
 // Change this number whenever any app file changes.
-const VERSION = 'haggle-app-5';
+const VERSION = 'haggle-app-6';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'ui.js', 'screens.js', 'settings.js', 'chart.js', 'store.js', 'setup.js', 'touch.js', 'airports.js', 'demo.js', 'manifest.webmanifest', 'tag-180.png', 'tag-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 // Your other apps share this web address, so only this app's own copies are cleaned up.
