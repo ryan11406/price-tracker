@@ -99,3 +99,11 @@ test('interests can all be picked, then dropped one at a time', async () => {
   assert.deepEqual(flip({ areas: ['golf', 'guns'], but: false }, 'tech', all), { areas: [], but: true });
   assert.equal(shown({ areas: ['guns'], but: false }), '00100');
 });
+
+test('Jomashop and Chrono24 prices carry a warning, and nobody else’s do', async () => {
+  globalThis.document ??= {};
+  const { caution } = await import('../screens.js');
+  for (const s of ['Jomashop', 'JomaShop.com', 'www.jomashop.com']) assert.equal(caution(s), 'no manufacturer warranty', s);
+  for (const s of ['Chrono24', 'Chrono24.com - Watch Dealer']) assert.equal(caution(s), 'marketplace seller, may be pre-owned', s);
+  for (const s of ['Long Island Watch', 'Amazon', '', null]) assert.equal(caution(s), '', String(s));
+});

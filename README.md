@@ -6,7 +6,7 @@ A personal price tracker: a Home Screen web app (this folder, on GitHub Pages) a
 - **Items:** say what you want, like "AirPods Pro 3 under $200", or paste a link. Clear names are tracked at once, vague ones show choices. It follows that exact item across stores, lists similar options, and says plainly whether to buy now or wait.
 - **Flights:** cheapest places to go from your airport, flights you follow, and posted fare deals.
 
-Only trusted stores count by default: well-known retailers and brands' own stores (`helper/src/trust.js`), plus any you add. Marketplace sellers never set a price.
+Only trusted stores count by default: well-known retailers and brands' own stores (`helper/src/trust.js`), plus any you add. Marketplace sellers never set a price. Jomashop counts, and its prices are marked "No manufacturer warranty", because it sells outside the brands' own dealers. Chrono24 is the one marketplace that counts, marked "Marketplace seller, may be pre-owned". Listings marked used are left out unless you ask for used.
 
 Recommendations (deals, similar options, picks) also need a well-regarded brand (`helper/src/brands.js`), judged by reputation and not by where it's made. Items you track yourself are never blocked by brand.
 

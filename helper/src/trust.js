@@ -15,12 +15,12 @@ Rogue Fitness, REP Fitness, Titan Fitness, Bowflex, NordicTrack, Peloton, Concep
 Williams Sonoma, Sur La Table, Crate & Barrel, Crate and Barrel, WebstaurantStore, Made In, Made In Cookware, Lodge Cast Iron, Lodge, All-Clad, KitchenAid, Ninja, Ninja Kitchen, Breville, ThermoWorks, OXO, Weber, Traeger, Zwilling, Wayfair, IKEA, Bed Bath & Beyond, Le Creuset, Kroger, Whole Foods Market,
 Tesla, Tesla Shop, TESBROS, Tesmanian, EVANNEX, Tesery, WeatherTech, 3D MAXpider, Michelin, Tire Rack, Discount Tire, America's Tire, AutoZone, Advance Auto Parts, O'Reilly Auto Parts, NAPA Auto Parts, RockAuto, Griot's Garage, Chemical Guys, Adam's Polishes, ChargePoint,
 J.Crew, J.Crew Factory, Banana Republic, Banana Republic Factory, Gap, Gap Factory, Old Navy, Uniqlo, Levi's, Dockers, Bonobos, Todd Snyder, Brooks Brothers, Charles Tyrwhitt, Ralph Lauren, Polo Ralph Lauren, Everlane, Abercrombie & Fitch, Abercrombie, American Eagle, Lululemon, Vuori, Nike, adidas, New Balance, Converse, Vans, Allen Edmonds, Thursday Boot Company, Thursday Boots, Red Wing, Red Wing Shoes, Clarks, Cole Haan, Johnston & Murphy, Beckett Simonon, Taft, Suitsupply, Men's Wearhouse, Jos. A. Bank, Express, Lands' End, L.L.Bean, LL Bean, Eddie Bauer, Carhartt, Marine Layer, Faherty, Flint and Tinder, True Classic, Mott & Bow, Madewell, Proper Cloth, Spier & Mackay, Birkenstock, Columbia, Columbia Sportswear, Timberland, Tommy Hilfiger, Calvin Klein,
-RZE, Seiko, Seiko USA, Citizen, Citizen Watch, Orient, Orient Watch USA, Bulova, Hamilton, Hamilton Watch, Tissot, Casio, G-Shock, Timex, Longines, Oris, Christopher Ward, Baltic Watches, Fossil, Long Island Watch, Zales, Kay Jewelers, Jared, Tourneau, Bucherer, Ben Bridge Jeweler, Reeds Jewelers, Exquisite Timepieces, Topper Jewelers, Teddy Baldassarre, Windup Watch Shop, Nodus, Crown & Caliber, Hodinkee`;
+RZE, Seiko, Seiko USA, Citizen, Citizen Watch, Orient, Orient Watch USA, Bulova, Hamilton, Hamilton Watch, Tissot, Casio, G-Shock, Timex, Longines, Oris, Christopher Ward, Baltic Watches, Fossil, Long Island Watch, Jomashop, Chrono24, Zales, Kay Jewelers, Jared, Tourneau, Bucherer, Ben Bridge Jeweler, Reeds Jewelers, Exquisite Timepieces, Topper Jewelers, Teddy Baldassarre, Windup Watch Shop, Nodus, Crown & Caliber, Hodinkee`;
 
 export const plainName = (name) => String(name || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/^\s*(?:https?:\/\/)?(?:www\.|shop\.|store\.)?/, '').replace(/^the\s+/, '').replace(/\.(?:com|net|org|co)\s*$/, '').replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
 const KNOWN = new Set(NAMES.split(',').map(plainName).filter(Boolean));
 // Anyone can sell on these, so the name on the listing says little about who ships it.
-const MARKET = /\b(?:ebay|etsy|temu|aliexpress|alibaba|dhgate|wish\.com|banggood|tiktok shop|mercari|poshmark|grailed|stockx|goat|facebook marketplace|geekbuying|shein|offerup|craigslist|whatnot|chrono24|joom|light in the box|lightinthebox)\b/i;
+const MARKET = /\b(?:ebay|etsy|temu|aliexpress|alibaba|dhgate|wish\.com|banggood|tiktok shop|mercari|poshmark|grailed|stockx|goat|facebook marketplace|geekbuying|shein|offerup|craigslist|whatnot|joom|light in the box|lightinthebox)\b/i;
 
 export const onMarket = (text) => MARKET.test(text || '');
 // 'ok', 'market' or 'unknown'. "Walmart - Joe's Shop" is Joe, not Walmart.
@@ -31,5 +31,7 @@ export function trust(store, trusted = []) {
   if (onMarket(store)) return 'market';
   if (KNOWN.has(name)) return 'ok';
   const [head, ...rest] = String(store).split(/\s+-\s+/);
+  // The one marketplace that counts, whoever the seller is, because it was asked for by name.
+  if (plainName(head) === 'chrono24') return 'ok';
   return rest.length && KNOWN.has(plainName(head)) ? 'market' : 'unknown';
 }

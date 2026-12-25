@@ -73,9 +73,9 @@ test('deals land in the right interests, on whole words only', () => {
 });
 
 test('store trust: known names in any spelling, marketplace sellers out, your own additions in', () => {
-  for (const ok of ['DICK\'S Sporting Goods', 'dickssportinggoods.com', 'The Home Depot', 'homedepot.com', 'Lowe\'s', 'Amazon.com', 'B&H Photo-Video-Audio', 'BladeHQ', 'Best Buy', 'J.Crew', 'Sportsmans Outdoor SS', 'Long Island Watch']) assert.equal(trust(ok), 'ok', ok);
+  for (const ok of ['DICK\'S Sporting Goods', 'dickssportinggoods.com', 'The Home Depot', 'homedepot.com', 'Lowe\'s', 'Amazon.com', 'B&H Photo-Video-Audio', 'BladeHQ', 'Best Buy', 'J.Crew', 'Sportsmans Outdoor SS', 'Long Island Watch', 'Jomashop', 'JomaShop.com', 'Chrono24', 'Chrono24.com - Watch Dealer']) assert.equal(trust(ok), 'ok', ok);
   for (const no of ['Walmart - SuperDealz LLC', 'Amazon.com - xyz123', 'eBay', 'eBay - golfguy', 'Etsy', 'Temu', 'AliExpress.com']) assert.equal(trust(no), 'market', no);
-  for (const no of ['BestBuyOutletSale', 'homedepot-clearance.shop', 'Titleist Outlet 90 Off', '', null]) assert.equal(trust(no), 'unknown', String(no));
+  for (const no of ['BestBuyOutletSale', 'homedepot-clearance.shop', 'Titleist Outlet 90 Off', 'Chrono24 Outlet Deals', '', null]) assert.equal(trust(no), 'unknown', String(no));
   assert.equal(trust('Joe\'s Knives', ['joes knives']), 'ok');
 });
 

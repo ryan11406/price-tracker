@@ -23,6 +23,10 @@ const stopsText = (n) => (n === null || n === undefined ? '' : n === 0 ? 'Nonsto
 const hoursText = (m) => (m ? `${Math.floor(m / 60)}h ${m % 60 ? `${m % 60}m` : ''}`.trim() : '');
 const datesText = (out, back) => (out ? (back ? `${shortDay(out)} to ${shortDay(back)}` : `${shortDay(out)}, one way`) : '');
 const comma = (...parts) => parts.filter(Boolean).join(', ');
+// Two trusted stores need a word of warning. Jomashop sells real goods from outside the brands' own dealers.
+// Chrono24 is a marketplace, so the seller and the condition differ with each listing.
+export const caution = (store) => (/^\s*(?:www\.)?jomashop(?:\.com)?\s*$/i.test(store || '') ? 'no manufacturer warranty' : /^\s*(?:www\.)?chrono24\b/i.test(store || '') ? 'marketplace seller, may be pre-owned' : '');
+const cautionLine = (store) => { const c = caution(store); return c ? el('small', { className: 'note-line whole' }, c[0].toUpperCase() + c.slice(1)) : null; };
 
 // ---- Pictures ----
 // Small ones load only as they come into view. One that's already loaded shows at once, so lists don't flicker.
@@ -51,7 +55,7 @@ const usualOff = (x) => (x.verdict.usual && x.price < x.verdict.usual ? Math.rou
 const drop = (x) => (x.verdict.good && x.verdict.seen >= app.state.enough ? usualOff(x) : 0);
 const itemFace = (i) => {
   const best = i.offers.find((o) => !o.out);
-  return { photo: photo('item', i.id, i.pic), title: i.name, price: i.price, good: i.verdict.good, off: drop(i), sure: true, was: drop(i) ? i.verdict.usual : null, extra: drop(i) ? null : spark(i.history), note: i.price && !drop(i) ? i.verdict.text : null, meta: best ? comma(best.store, ago(best.at)) : i.searched || i.paged ? 'No match found yet. Tap to adjust.' : 'Waiting for its first check', onclick: () => openItem(i.id) };
+  return { photo: photo('item', i.id, i.pic), title: i.name, price: i.price, good: i.verdict.good, off: drop(i), sure: true, was: drop(i) ? i.verdict.usual : null, extra: drop(i) ? null : spark(i.history), note: i.price && !drop(i) ? i.verdict.text : null, meta: best ? comma(best.store, ago(best.at), caution(best.store)) : i.searched || i.paged ? 'No match found yet. Tap to adjust.' : 'Waiting for its first check', onclick: () => openItem(i.id) };
 };
 const routeName = (r) => `${leavesText(r)} to ${r.name || AIRPORTS[r.to] || r.to}`;
 // A flight you follow borrows the picture of the same place from the cheap trips, if there is one.
@@ -68,12 +72,12 @@ function placeTile({ kind, id, pic, name, code, price, off, good, note, meta, on
 const tripTile = (t) => placeTile({ kind: 'trip', id: tripKey(t), pic: t.pic, name: comma(t.name, t.country === 'United States' ? '' : t.country), code: t.code, price: t.price, off: drop(t), good: t.verdict.good, note: t.verdict.why === 'target' ? t.verdict.text : null, meta: comma(datesText(t.out, t.back), stopsText(t.stops).toLowerCase()), onclick: () => openTrip(t) });
 const cut = (d) => (d.was > d.price ? Math.round((1 - d.price / d.was) * 100) : 0);
 const proofText = (d) => (d.proof === 'seen' ? `Haggle saw it at ${dollars(d.was)}` : d.proof === 'post' ? (d.low ? `${d.source} found it ${dollars(Math.round((d.was - d.price) * 100) / 100)} cheaper than elsewhere` : `${d.source} says it was ${dollars(d.was)}`) : d.was ? `The store says it was ${dollars(d.was)}` : d.badge || null);
-const dealFace = (d) => ({ photo: photo('deal', d.id, d.pic), title: d.title, price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen', good: d.proof === 'seen', note: d.terms || (d.plain ? 'No brand Haggle recognizes' : d.like ? `Like the ${d.why.join(' and ')} deals you open` : d.badge) || null, meta: comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at)), onclick: () => openDeal(d) });
+const dealFace = (d) => ({ photo: photo('deal', d.id, d.pic), title: d.title, price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen', good: d.proof === 'seen', note: d.terms || (d.plain ? 'No brand Haggle recognizes' : d.like ? `Like the ${d.why.join(' and ')} deals you open` : d.badge) || null, meta: comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at), caution(d.seller || d.source)), onclick: () => openDeal(d) });
 
 // One product in the grid: a big photo with the discount on it, then the price, the name and who sells it.
 const product = (d) => el('button', { type: 'button', className: 'product' + (d.proof === 'seen' ? ' good' : ''), onclick: () => openDeal(d) },
   photo('deal', d.id, d.pic, 'tag', 'shot'), badge(cut(d), d.proof === 'seen', d.low),
-  el('span', { className: 'words' }, priceLine({ price: d.price, was: d.low ? null : d.was }), el('strong', d.title), d.terms ? el('small', { className: 'note-line' }, d.terms) : null, el('small', d.seller || d.source)));
+  el('span', { className: 'words' }, priceLine({ price: d.price, was: d.low ? null : d.was }), el('strong', d.title), d.terms ? el('small', { className: 'note-line' }, d.terms) : null, cautionLine(d.seller || d.source), el('small', d.seller || d.source)));
 
 // ---- Deals ----
 // Says what was looked at and why nothing is showing, so an empty screen is never a mystery.
@@ -214,7 +218,7 @@ function openRate(r) {
   const now = r.history.at(-1)[1];
   sheet(r.name[0].toUpperCase() + r.name.slice(1), el('div', { className: 'big' }, priceText(Math.round(now)), el('p', {}, 'Typical price at trusted stores', el('small', `Checked ${shortDay(r.history.at(-1)[0])}`))),
     heading('Good brands, well reviewed, near that price'),
-    r.picks.length ? r.picks.map((o) => el('div', { className: 'offer' }, el('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer', onclick: () => learned('go', { title: o.title, area: r.area }) }, el('b', o.title), el('small', comma(o.store, `${o.rating} stars from ${o.reviews.toLocaleString('en-US')}`))), priceText(o.price), btn('+', () => addItem({ name: o.title, area: r.area, like: r.name }), 'round', `Track ${o.title}`))) : el('p', { className: 'small' }, 'Nothing from a good brand had enough reviews last time. It’s checked again on its next turn.'));
+    r.picks.length ? r.picks.map((o) => el('div', { className: 'offer' }, el('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer', onclick: () => learned('go', { title: o.title, area: r.area }) }, el('b', o.title), el('small', comma(o.store, `${o.rating} stars from ${o.reviews.toLocaleString('en-US')}`, caution(o.store)))), priceText(o.price), btn('+', () => addItem({ name: o.title, area: r.area, like: r.name }), 'round', `Track ${o.title}`))) : el('p', { className: 'small' }, 'Nothing from a good brand had enough reviews last time. It’s checked again on its next turn.'));
 }
 
 const avoid = (brand, after) => btn(`No more ${brand}`, async (e) => { if (confirm(`Stop recommending ${brand}? You can undo this in Settings, under Good brands.`) && await run(e.target, () => send('/brands', { avoid: brand }))) { after(); toast(`${brand} won’t be recommended`); } }, 'quiet');
@@ -226,7 +230,7 @@ function openDeal(d) {
   const again = d.find && !d.pic && d.areas[0] ? btn('Load picture, uses 1 search', () => run(again, async () => { await send(`/areas/${d.areas[0]}`, { find: d.find }); const now = app.state.deals.find((x) => x.id === d.id); if (now?.pic) openDeal(now); else { again.remove(); toast('No picture for this one'); } }), 'quiet wide gap-below') : null;
   sheet(d.title,
     d.pic ? picturePart('deal', d.id, d.title) : again,
-    el('div', { className: 'facts' + (d.proof === 'seen' ? ' good' : '') }, priceLine({ price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen' }), el('small', comma(proofText(d), d.find || !d.source ? `at ${d.source}` : d.seller && d.seller !== d.source ? `${d.seller}, posted on ${d.source}` : d.source, ago(d.at)))),
+    el('div', { className: 'facts' + (d.proof === 'seen' ? ' good' : '') }, priceLine({ price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen' }), el('small', comma(proofText(d), d.find || !d.source ? `at ${d.source}` : d.seller && d.seller !== d.source ? `${d.seller}, posted on ${d.source}` : d.source, ago(d.at), caution(d.seller || d.source)))),
     d.terms ? el('p', d.terms) : null,
     d.about ? el('p', { className: 'about' }, d.about.length >= 500 ? `${d.about.replace(/\s+\S*$/, '')}…` : d.about, el('small', `From ${d.source}`)) : null,
     d.proof === 'store' ? el('p', { className: 'small' }, 'That earlier price is the store’s own claim. Haggle hasn’t seen it charge that much, so the badge stays gray.') : null,
@@ -297,12 +301,12 @@ export function openItem(id) {
   if (!i) return;
   const best = i.offers.find((o) => !o.out);
   const offerRow = (o, similar) => el('div', { className: 'offer' },
-    el('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer', onclick: () => learned('go', { title: similar ? o.title : i.name, area: i.area }) }, el('b', similar ? o.title : o.store), el('small', similar ? comma(o.store, o.rating ? `${o.rating} stars from ${o.reviews.toLocaleString('en-US')}` : '') : comma(o.own ? 'Your link' : o.title, o.known === false ? 'not a store Haggle knows' : '', o.out ? 'out of stock' : ago(o.at)))),
+    el('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer', onclick: () => learned('go', { title: similar ? o.title : i.name, area: i.area }) }, el('b', similar ? o.title : o.store), el('small', similar ? comma(o.store, o.rating ? `${o.rating} stars from ${o.reviews.toLocaleString('en-US')}` : '', caution(o.store)) : comma(o.own ? 'Your link' : o.title, caution(o.store), o.known === false ? 'not a store Haggle knows' : '', o.out ? 'out of stock' : ago(o.at)))),
     priceText(o.price),
     o.own ? null : btn('✕', async (e) => { if (await run(e.target, () => send(`/items/${id}/not`, { title: o.title }))) { openItem(id); toast('Removed. It won’t come back.'); } }, 'round', `Not right: ${o.title}`));
   sheet(i.name,
     i.pic ? picturePart('item', i.id, i.name) : null,
-    advicePart(i, best ? `at ${best.store}, ${ago(best.at)}` : ''),
+    advicePart(i, best ? comma(`at ${best.store}`, ago(best.at), caution(best.store)) : ''),
     i.target && !i.verdict.good && i.price ? el('p', { className: 'small' }, `Your target is ${dollars(i.target)}, ${dollars(Math.round((i.price - i.target) * 100) / 100)} away.`) : null,
     historyPart(i),
     heading('Where to buy'),
@@ -378,7 +382,7 @@ function openChoices({ q, from, target, choices }) {
   const pick = (c) => el('button', { type: 'button', className: 'card', onclick: async (e) => {
     const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
     try { const { id } = await send('/items', { name: c.name, target, from }); tracked(id, 'Now tracking'); } catch (err) { toast(err.message); b.disabled = false; }
-  } }, photo('find', c.id, c.pic), el('span', { className: 'words' }, el('strong', c.name), priceLine({ price: c.price }), el('small', comma(c.store, c.rating ? `${c.rating} stars from ${c.reviews.toLocaleString('en-US')}` : ''))));
+  } }, photo('find', c.id, c.pic), el('span', { className: 'words' }, el('strong', c.name), priceLine({ price: c.price }), el('small', comma(c.store, c.rating ? `${c.rating} stars from ${c.reviews.toLocaleString('en-US')}` : '', caution(c.store)))));
   sheet(choices.length ? 'Which one?' : 'Couldn’t find that', choices.length ? el('p', { className: 'small' }, `“${q}” could be any of these. Tap one to track it.`) : el('p', `No store Haggle trusts lists “${q}”. Check the spelling, or add the brand and model.`),
     list(choices.map(pick)), el('div', { className: 'row' }, btn(choices.length ? 'None of these' : 'Set it up by hand', () => addItem({ name: q, target }), 'quiet')));
 }

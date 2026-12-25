@@ -266,3 +266,4 @@ nav #add { width:50px; min-height:50px; padding:0 0 3px; align-content:center; b
 #toast button { color:inherit; }
 @media (max-width:350px) { .card { grid-template-columns:76px 1fr; } .thumb { width:76px; height:76px; } .price { font-size:1.55rem; } .facts .price { font-size:2.3rem; } nav button { font-size:.68rem; } }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { transition:none !important; } }
+.words .note-line.whole { display:block; overflow:visible; white-space:normal; color:var(--ink); font-weight:400; }
