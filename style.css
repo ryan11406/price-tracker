@@ -152,6 +152,7 @@ dialog .seg, .group .seg { background:var(--well); box-shadow:none; }
 .words-row > * { flex:0 1 auto; }
 .field { display:block; margin:0 0 14px; }
 .field > span:first-child { display:block; margin-bottom:5px; font-size:.93rem; font-weight:600; }
+.field-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:9px; font-size:.93rem; font-weight:600; }
 .field > .seg { margin:0; }
 .field small { display:block; margin-top:5px; }
 input, select, textarea { display:block; width:100%; min-height:48px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--well); color:var(--ink); font:inherit; font-size:17px; }

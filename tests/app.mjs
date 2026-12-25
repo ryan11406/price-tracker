@@ -79,3 +79,23 @@ test('the locked setup opens only with its code, updates what you left alone, an
   assert.deepEqual(finds(later), { pens: 'good pen', bags: 'my bag', lamps: 'lamp', mine: 'mine' });
   assert.equal(later.flights, undefined);
 });
+
+test('interests can all be picked, then dropped one at a time', async () => {
+  globalThis.document ??= {};
+  const { flip, inArea } = await import('../screens.js');
+  const all = ['golf', 'guns', 'tech'];
+  const golf = { areas: ['golf'] }; const both = { areas: ['golf', 'tech'] }; const guns = { areas: ['guns'] }; const liked = { areas: [], like: true }; const stray = { areas: [], plain: true };
+  const shown = (v) => [golf, both, guns, liked, stray].map((d) => (inArea(d, v) ? 1 : 0)).join('');
+  assert.equal(shown({ areas: [], but: false }), '11110');
+  assert.equal(shown({ areas: [], but: true }), '11110');
+  let v = flip({ areas: [], but: true }, 'golf', all);
+  assert.deepEqual(v, { areas: ['golf'], but: true });
+  assert.equal(shown(v), '01110');
+  assert.equal(shown({ ...v, other: true }), '01111');
+  v = flip(v, 'tech', all);
+  assert.equal(shown(v), '00110');
+  assert.deepEqual(flip(v, 'guns', all), { areas: [], but: false });
+  assert.deepEqual(flip(flip(v, 'tech', all), 'golf', all), { areas: [], but: true });
+  assert.deepEqual(flip({ areas: ['golf', 'guns'], but: false }, 'tech', all), { areas: [], but: true });
+  assert.equal(shown({ areas: ['guns'], but: false }), '00100');
+});

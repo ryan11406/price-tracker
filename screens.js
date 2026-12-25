@@ -6,7 +6,7 @@ import { recall, keep } from './store.js';
 
 let app; // { state, api(path, body, method), redraw(), sample }
 export const useApp = (a) => { app = a; };
-const view = { areas: [], max: 0, off: 0, show: 'items', other: false, sort: 'cut', find: null, length: null, where: 'all', shown: 40 };
+const view = { areas: [], but: false, max: 0, off: 0, show: 'items', other: false, sort: 'cut', find: null, length: null, where: 'all', shown: 40 };
 const TRIP = { weekend: 'Weekend', week: 'One week', two: 'Two weeks' };
 export const VIBE = { any: 'Anywhere', beaches: 'Beaches', outdoors: 'Outdoors', skiing: 'Skiing', history: 'History', museums: 'Museums' };
 const send = async (path, body, method) => { const next = await app.api(path, body, method); if (next?.config) { app.state = next; app.redraw(); } return next; };
@@ -96,15 +96,18 @@ function goodNow(s) {
 }
 // ---- Choosing which deals to show ----
 const SORTS = [['cut', 'Biggest discount'], ['best', 'Picked for you'], ['new', 'Newest'], ['low', 'Lowest price']];
-const BLANK = { areas: [], max: 0, off: 0, show: 'items', other: false };
+// With `but` on, every interest is picked except the ones in `areas`.
+const BLANK = { areas: [], but: false, max: 0, off: 0, show: 'items', other: false };
 // What you chose last time is kept on the phone.
 export async function loadView() { const v = await recall('view'); if (v) for (const k of ['sort', ...Object.keys(BLANK)]) if (k in v) view[k] = v[k]; }
 const change = (part) => { Object.assign(view, part, { shown: 40 }); keep('view', Object.fromEntries(['sort', ...Object.keys(BLANK)].map((k) => [k, view[k]]))).catch(() => {}); };
 const wordsIn = (v) => (v || '').toLowerCase().split(/\s+/).filter(Boolean);
 // How good the discount is. When two are level, one Haggle saw itself goes first. A store's own claim only counts up to 60%.
 export const size = (d) => (cut(d) < 1 ? 0 : d.proof === 'seen' ? cut(d) + 0.5 : Math.min(cut(d), d.proof === 'post' ? 75 : 60));
-const inArea = (d, areas) => (areas.length ? !d.plain && areas.some((a) => d.areas.includes(a)) : view.other || (!d.plain && (d.areas.length > 0 || d.like)));
-const passes = (d, areas = view.areas) => !!d.sale === (view.show === 'sales') && inArea(d, areas) && (view.show === 'sales' || ((!view.max || (d.price > 0 && d.price <= view.max)) && cut(d) >= view.off));
+// No interests picked shows them all. With some left out, a deal goes only when every interest it's in is left out.
+export const inArea = (d, { areas, but, other }) => (areas.length && !but ? !d.plain && areas.some((a) => d.areas.includes(a))
+  : !(d.areas.length && d.areas.every((a) => areas.includes(a))) && (other || (!d.plain && (d.areas.length > 0 || d.like))));
+const passes = (d, only) => !!d.sale === (view.show === 'sales') && inArea(d, only ? { areas: [only] } : view) && (view.show === 'sales' || ((!view.max || (d.price > 0 && d.price <= view.max)) && cut(d) >= view.off));
 function chosen(s, words) {
   // Searching looks through everything, whatever the filter says.
   const deals = s.deals.filter((d) => (words.length ? words.every((w) => `${d.title} ${d.seller || ''} ${d.source}`.toLowerCase().includes(w)) : passes(d)));
@@ -114,7 +117,13 @@ function chosen(s, words) {
   return deals;
 }
 const filterCount = () => (view.max ? 1 : 0) + (view.off ? 1 : 0) + (view.show === 'sales' ? 1 : 0) + (view.other ? 1 : 0) + view.areas.length;
-const toggleArea = (id) => change({ areas: view.areas.includes(id) ? view.areas.filter((x) => x !== id) : [...view.areas, id] });
+const picked = (id) => view.but !== view.areas.includes(id);
+// Picking the last one is the same as Select all, and dropping the last one the same as Deselect all.
+export function flip({ areas, but }, id, all) {
+  const next = areas.includes(id) ? areas.filter((x) => x !== id) : [...areas, id];
+  return all.every((x) => next.includes(x)) ? { areas: [], but: !but } : { areas: next, but };
+}
+const toggleArea = (id) => change(flip(view, id, app.state.config.interests.map((a) => a.id)));
 // Choosing a filter further down the list brings you back to its first result.
 const backUp = () => { const r = document.querySelector('#results'); const top = r ? r.getBoundingClientRect().top + scrollY - 130 : 0; if (r && scrollY > top) scrollTo(0, Math.max(0, top)); };
 const chip = (name, n, on, act) => { const b = btn('', act); b.append(name, n ? el('small', String(n)) : ''); b.setAttribute('aria-pressed', String(on)); return b; };
@@ -123,8 +132,13 @@ function openFilter() {
   const s = app.state;
   const show = btn('', closeSheet, '');
   const areas = el('div', { className: 'chips wrap', role: 'group', ariaLabel: 'Interests' });
+  const every = btn('', () => { change({ areas: [], but: !(view.but && !view.areas.length) }); update(); }, 'slim quiet');
+  const hint = el('small');
   const draw = () => {
-    areas.replaceChildren(chip('All of them', 0, !view.areas.length, () => { change({ areas: [] }); update(); }), ...s.config.interests.map((a) => chip(a.name, s.deals.filter((d) => passes(d, [a.id])).length, view.areas.includes(a.id), () => { toggleArea(a.id); update(); })));
+    every.textContent = view.but && !view.areas.length ? 'Deselect all' : 'Select all';
+    // Always one line, so nothing moves under your finger.
+    hint.textContent = view.but ? 'Tap any you don’t want to see.' : view.areas.length ? 'Only the ones you picked show.' : 'With none picked, every interest shows.';
+    areas.replaceChildren(...s.config.interests.map((a) => chip(a.name, s.deals.filter((d) => passes(d, a.id)).length, picked(a.id), () => { toggleArea(a.id); update(); })));
     const n = s.deals.filter((d) => passes(d)).length;
     show.textContent = n ? `Show ${n} ${view.show === 'sales' ? (n === 1 ? 'sale' : 'sales') : n === 1 ? 'deal' : 'deals'}` : 'Nothing matches yet';
   };
@@ -133,7 +147,7 @@ function openFilter() {
   const other = tick('Include everything else', view.other, 'Other topics, and brands Haggle doesn’t know');
   other.input.onchange = () => { change({ other: other.input.checked }); update(); };
   draw();
-  sheet('Filter deals', el('div', { className: 'field' }, el('span', 'Interests'), areas),
+  sheet('Filter deals', el('div', { className: 'field' }, el('div', { className: 'field-top' }, el('span', 'Interests'), every), areas, hint),
     row('Discount', 'off', [[0, 'Any'], [20, '20%+'], [35, '35%+'], [50, '50%+']]), row('Price', 'max', [[0, 'Any'], [25, '$25'], [50, '$50'], [100, '$100'], [250, '$250']]),
     row('Show', 'show', [['items', 'Single products'], ['sales', 'Store-wide sales']]), other,
     actions(btn('Clear', () => { change({ ...BLANK }); app.redraw(); openFilter(); }, 'quiet'), show));
@@ -146,7 +160,8 @@ export function drawDeals() {
   // An interest you've since removed can't stay in the filter.
   view.areas = view.areas.filter((id) => areaName(id));
   const words = wordsIn(view.find);
-  const rates = words.length || view.areas.length !== 1 ? [] : s.rates.filter((r) => r.area === view.areas[0]);
+  const one = s.config.interests.filter((a) => picked(a.id));
+  const rates = words.length || one.length !== 1 ? [] : s.rates.filter((r) => r.area === one[0].id);
   const bell = btn('', openAlerts, 'round tool', fresh ? `Alerts, ${fresh} new` : 'Alerts'); bell.append(icon('bell'), fresh ? el('i', String(fresh)) : '');
   const finder = btn('', () => { view.find = view.find === null ? '' : null; app.redraw(); document.querySelector('#find')?.focus(); }, 'round tool', view.find === null ? 'Search deals' : 'Close search'); finder.append(icon(view.find === null ? 'search' : 'close'));
   const checked = Math.max(s.ticked || 0, ...s.feeds.map((f) => f.at || 0));
@@ -157,8 +172,8 @@ export function drawDeals() {
   const n = filterCount();
   const filter = btn('', openFilter, 'filter', n ? `Filter, ${n} on` : 'Filter'); filter.append(icon('filter'), n ? el('i', String(n)) : 'Filter');
   const sort = pickOne(SORTS, view.sort); sort.className = 'sort'; sort.setAttribute('aria-label', 'Sort by'); sort.onchange = () => { change({ sort: sort.value }); app.redraw(); };
-  const counts = s.config.interests.map((a) => [a, s.deals.filter((d) => passes(d, [a.id])).length]).filter(([a, c]) => c || view.areas.includes(a.id));
-  const row = el('div', { className: 'chips bar', role: 'group', ariaLabel: 'Show deals for' }, filter, chip('All', 0, !view.areas.length, () => { change({ areas: [] }); app.redraw(); backUp(); }), counts.map(([a, c]) => chip(a.name, c, view.areas.includes(a.id), () => { toggleArea(a.id); app.redraw(); backUp(); })));
+  const counts = s.config.interests.map((a) => [a, s.deals.filter((d) => passes(d, a.id)).length]).filter(([a, c]) => c || view.areas.includes(a.id));
+  const row = el('div', { className: 'chips bar', role: 'group', ariaLabel: 'Show deals for' }, filter, chip('All', 0, !view.areas.length, () => { change({ areas: [], but: false }); app.redraw(); backUp(); }), counts.map(([a, c]) => chip(a.name, c, picked(a.id), () => { toggleArea(a.id); app.redraw(); backUp(); })));
   // Tapping one redraws the row, so it's put back where you'd scrolled it.
   row.onscroll = () => { view.chipsAt = row.scrollLeft; };
   const chipsAt = view.chipsAt || 0;
