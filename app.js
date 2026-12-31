@@ -77,6 +77,7 @@ const app = {
     if (blank && app.state.ready.search) findTrips().catch(() => {});
     return app.state.config.interests.length;
   },
+  newSetup() { return app.loadSetup().then((n) => { if (n) toast('Your interests were updated'); }, () => {}); },
   // Only the very first time: read the deal posts (free), then search each interest once. The helper remembers it's
   // done, so opening the app again never searches anything. After this, everything runs on the schedule.
   async firstLook() {
@@ -128,7 +129,7 @@ const follow = (hash) => {
   if (app.state) { app.redraw(); follow(link); }
   if (!app.sample) {
     const had = !!app.state;
-    try { await app.refresh(); if (!had) follow(link); app.loadSetup().then((n) => { if (n) toast('Your interests were updated'); }, () => {}); } catch (e) {
+    try { await app.refresh(); if (!had) follow(link); app.newSetup(); } catch (e) {
       // Connected before, but nothing is saved here yet and the helper can't be reached.
       $('view').replaceChildren(el('header', {}, el('h1', 'Haggle')), el('div', { className: 'panel' }, el('h2', 'Can’t load your prices'), el('p', e.message), btn('Try again', () => location.reload())));
     }
@@ -138,7 +139,7 @@ const follow = (hash) => {
 let left = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { left = Date.now(); return; }
-  if (!app.sample && app.state && Date.now() - left > 60000 && !$('sheet').open && !document.activeElement?.matches('input, select, textarea')) app.refresh().catch(() => {});
+  if (!app.sample && app.state && Date.now() - left > 60000 && !$('sheet').open && !document.activeElement?.matches('input, select, textarea')) app.refresh().then(app.newSetup).catch(() => {});
 });
 
 // A new version downloads in the background, then takes over: at once if you've only just opened the app

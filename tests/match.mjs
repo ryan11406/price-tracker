@@ -143,3 +143,10 @@ test('what comes in the box isn’t an add-on, and generations are kept apart', 
   assert.equal(brandOf('Apple AirPods Pro 3 with MagSafe Charging Case', { listing: true }), 'Apple AirPods');
   assert.equal(shortName('Apple AirPods Pro 3 Wireless Earbuds with ANC, White'), 'Apple AirPods Pro 3 Wireless Earbuds');
 });
+
+test('gun makers’ names on cheap knives don’t count, and their guns still do', async () => {
+  const { goodBrand } = await import('../helper/src/brands.js');
+  for (const t of ['Smith & Wesson Border Guard SWBG2TS 10in High Carbon S.S. Assisted Opening Knife', 'Smith & Wesson SW609 - Stonewashed Folding Pocket Knife', 'Smith & Wesson Extreme Ops SWA24S 7.1in Folding Knife', 'Winchester Multi-Tool']) assert.equal(goodBrand(t, {}, true).ok, false, t);
+  for (const t of ['Smith & Wesson M&P 9 Shield Plus Pistol', 'Walther PDP Compact 9mm Pistol', 'Benchmade Bugout Folding Knife']) assert.equal(goodBrand(t, {}, true).ok, true, t);
+  assert.equal(goodBrand('Smith & Wesson Folding Knife', { liked: ['Smith & Wesson'] }, true).ok, true);
+});

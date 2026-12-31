@@ -79,9 +79,11 @@ function place({ hint, own, ...d }, interests) {
   const ids = inBudget(d.areas, d.price, interests).filter((id) => !skipped(d.title, of(id)));
   if (d.areas.length && !ids.length) return [];
   const kinds = new Set();
+  const other = otherMaker(hint, d.title);
   const kept = ids.filter((id) => {
+    if (other && !own && !areasFor(d.title, [of(id)]).length) return false;
     if (d.sale || !of(id).kinds?.length) return true;
-    const kind = kindOf(d.title, of(id)) || (otherMaker(hint, d.title) ? null : kindOf(hint, of(id)));
+    const kind = kindOf(d.title, of(id)) || (other ? null : kindOf(hint, of(id)));
     if (kind) kinds.add(`${outer(id, interests)}/${kind}`);
     return kind || own;
   });

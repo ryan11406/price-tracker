@@ -57,9 +57,13 @@ export function brandOf(title, { extra = [], listing = false } = {}) {
   return null;
 }
 export const sameBrand = (a, b) => words(a).join(' ') === words(b).join(' ');
+// Gun makers good at guns, whose names are lent to cheap knives and tools made by others.
+const LENT = new Set(['Smith & Wesson', 'S&W', 'Winchester', 'Remington', 'Browning', 'Ruger', 'Beretta', 'Walther', 'Colt', 'Mossberg', 'Marlin', 'Savage Arms', 'Springfield Armory', 'SIG Sauer', 'Glock', 'Heckler & Koch', 'HK', 'Taurus', 'Kimber']);
+const BLADE = /\b(?:knife|knives|folder|karambit|machete|hatchet|axe|multi-?tools?|assisted opening|liner lock|drop point|tanto|serrated)\b/i;
 // Good enough to recommend, by your rules.
 export function goodBrand(title, rules = {}, listing = false) {
   const brand = brandOf(title, { extra: rules.liked, listing });
   if (rules.avoided?.some((n) => { const w = ` ${words(n).join(' ')} `; return w.trim() && ` ${words(title).join(' ')} `.includes(w); })) return { ok: false, avoided: true, brand };
+  if (LENT.has(brand) && BLADE.test(title) && !rules.liked?.some((n) => sameBrand(n, brand))) return { ok: false, avoided: true, brand };
   return { ok: rules.strict === false || !!brand, avoided: false, brand };
 }
