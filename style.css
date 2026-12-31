@@ -1,20 +1,11 @@
-/* Products sit on colored ground, one color for each interest, and nothing else on the page has any.
-   Photos are shot on white, and multiplying turns that white into the color. Green is kept for a price that's really good. */
+/* Black, white and grays, so the photos are the only color. Every product sits on the same near-white, the way stores shoot them,
+   which keeps dark and light items both easy to see. Green is kept for a price that's really good. */
 @font-face { font-family:Display; src:url('display.woff') format('woff'); font-weight:700; font-display:block; }
 :root { color-scheme:light dark; --shelf:#fff; --label:#fff; --well:#f0f1f3; --ink:#111216; --soft:#5d616b; --line:#e3e4e8; --good:#0a7542; --good-fill:#0c7a46; --on-good:#fff; --good-soft:#dff3e8; --zone:#cfeadb; --wait:#8a5200; --act:#111216; --on-act:#fff; --bad:#b3261e; --bar-bg:rgb(255 255 255 / .9);
-  --ground:#e4e6ea; --deep:#3c424c;
+  --ground:#f3f4f6;
   --num:Display, system-ui, sans-serif; --text:-apple-system, "Helvetica Neue", system-ui, sans-serif;
   --foot:max(env(safe-area-inset-bottom) - 10px, 6px); --bar:calc(var(--foot) + 58px); --covered:0px; --clear:0px; --seen:100dvh; }
-@media (prefers-color-scheme:dark) { :root { --shelf:#0b0b0d; --label:#1a1b1f; --well:#26272c; --ink:#f5f5f7; --soft:#a4a6ae; --line:#2c2d33; --good:#62dd9c; --good-fill:#62dd9c; --on-good:#052716; --good-soft:#12301f; --zone:#1d4231; --wait:#f0bd6a; --act:#f5f5f7; --on-act:#0b0b0d; --bad:#ffa198; --bar-bg:rgb(11 11 13 / .88); --ground:#a9afb9; --deep:#22262d; } }
-.hue-0 { --ground:#cdd8fb; --deep:#263b9c; } .hue-1 { --ground:#d3e2c6; --deep:#38571f; } .hue-2 { --ground:#fbd8bf; --deep:#93400f; } .hue-3 { --ground:#bfe9ca; --deep:#17603a; }
-.hue-4 { --ground:#dfd3fa; --deep:#5733a4; } .hue-5 { --ground:#bfe3f6; --deep:#0f5677; } .hue-6 { --ground:#fdcfd6; --deep:#9f1f3c; } .hue-7 { --ground:#dadfe6; --deep:#3d4958; }
-.hue-8 { --ground:#b9e8e2; --deep:#0c5c55; } .hue-9 { --ground:#fdc8b4; --deep:#9c330d; } /* Clothes get a near-neutral one, so their own colors stay true. */
-.hue-10 { --ground:#eae8ec; --deep:#4a4452; }
-@media (prefers-color-scheme:dark) {
-  .hue-0 { --ground:#8a9eea; --deep:#101d5c; } .hue-1 { --ground:#9bb982; --deep:#1d330c; } .hue-2 { --ground:#e39c6d; --deep:#532003; } .hue-3 { --ground:#74c08b; --deep:#06381c; }
-  .hue-4 { --ground:#ab95e3; --deep:#2f1569; } .hue-5 { --ground:#77b4d6; --deep:#04334a; } .hue-6 { --ground:#e18896; --deep:#5c0a1f; } .hue-7 { --ground:#a3afbd; --deep:#1c2633; }
-  .hue-8 { --ground:#6cbdb3; --deep:#033833; } .hue-9 { --ground:#e38565; --deep:#561703; } .hue-10 { --ground:#d0ccd4; --deep:#2c2732; }
-}
+@media (prefers-color-scheme:dark) { :root { --shelf:#0b0b0d; --label:#1a1b1f; --well:#26272c; --ink:#f5f5f7; --soft:#a4a6ae; --line:#2c2d33; --good:#62dd9c; --good-fill:#62dd9c; --on-good:#052716; --good-soft:#12301f; --zone:#1d4231; --wait:#f0bd6a; --act:#f5f5f7; --on-act:#0b0b0d; --bad:#ffa198; --bar-bg:rgb(11 11 13 / .88); } }
 /* On the Home Screen, iPhones blur a strip below the status bar. This keeps the title clear of it. */
 @media (display-mode:standalone) { :root { --clear:16px; } }
 * { box-sizing:border-box; min-width:0; }
@@ -79,8 +70,8 @@ header h1 + small { display:block; margin-top:4px; }
 .good .words .note-line, .good > .words .note-line { color:var(--good); font-weight:600; }
 
 /* ---- Photos on color */
-.thumb, .scene, .shot, .view { position:relative; display:grid; place-items:center; overflow:hidden; color:var(--deep); }
-.thumb, .shot, .picture { background:var(--ground); }
+.thumb, .scene, .shot, .view { position:relative; display:grid; place-items:center; overflow:hidden; background:var(--well); color:var(--soft); }
+:is(.thumb, .scene, .shot, .picture).ready { background:var(--ground); }
 .thumb { width:96px; height:96px; border-radius:20px; }
 :is(.thumb, .scene, .shot, .view) img { position:absolute; inset:0; display:block; width:100%; height:100%; object-fit:contain; opacity:0; transition:opacity .18s; }
 .ready > img { opacity:1; }
@@ -89,15 +80,16 @@ header h1 + small { display:block; margin-top:4px; }
 .wide > img { object-fit:cover !important; }
 :is(.thumb, .scene, .shot, .picture):not(.wide) img { mix-blend-mode:multiply; }
 .thumb:not(.wide) img { padding:9px; } .shot:not(.wide) img { padding:18px 14px; }
-.shot > b { padding:0 14px; font:700 1.5rem/1.05 var(--num); letter-spacing:-.03em; text-align:center; overflow-wrap:anywhere; }
+.shot > b { padding:0 14px; color:var(--ink); font:700 1.5rem/1.05 var(--num); letter-spacing:-.03em; text-align:center; overflow-wrap:anywhere; }
 
 /* The best deal, edge to edge */
-.poster { position:relative; display:block; width:calc(100% + 32px); margin:4px -16px 0; padding:20px 16px 22px; border-radius:0; background:var(--ground); color:var(--deep); font-weight:400; text-align:left; }
+.poster { position:relative; display:block; width:calc(100% + 32px); margin:4px -16px 0; padding:20px 16px 8px; border-radius:0; background:none; color:var(--ink); font-weight:400; text-align:left; }
 .off { display:flex; align-items:flex-end; gap:10px; font-weight:600; line-height:1.15; }
-.off b { font:700 5.6rem/.78 var(--num); letter-spacing:-.03em; } .off span { max-width:9em; }
-.poster .scene { width:100%; height:224px; margin:10px 0 14px; border-radius:20px; }
+.off b { font:700 5.6rem/.78 var(--num); letter-spacing:-.03em; } .off span { max-width:9em; color:var(--soft); }
+.poster .scene { width:100%; height:264px; margin:18px 0 14px; border-radius:22px; }
+.poster .scene:not(.wide) img { padding:20px; }
 .poster .words { gap:8px; } .poster .words strong { font:700 1.4rem/1.15 var(--num); letter-spacing:-.02em; -webkit-line-clamp:3; }
-.poster .price { font-size:2.5rem; } .poster .line { gap:4px 12px; } .poster :is(small, .line s) { color:inherit; } .poster .line s { font-size:1.15rem; } .poster.good .line .price { color:inherit; }
+.poster .price { font-size:2.5rem; } .poster .line { gap:4px 12px; }  .poster .line s { font-size:1.15rem; } .poster.good .off b { color:var(--good); }
 
 /* Something you track is worth buying */
 .tip { justify-content:flex-start; gap:12px; width:100%; margin:2px 0 6px; padding:8px 14px 8px 8px; border-radius:22px; background:var(--good-soft); color:var(--ink); text-align:left; }
@@ -115,7 +107,7 @@ header h1 + small { display:block; margin-top:4px; }
 .product .words small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .product .line { gap:2px 8px; min-height:26px; }
 :is(.product, .place) > .badge { position:absolute; z-index:1; top:10px; left:10px; padding:4px 10px 5px; border-radius:14px; font-size:.9rem; font-weight:700; }
-.product > .badge { background:#fff; color:#111216; } .product > .badge.sure { background:#06301b; color:#86f0b6; }
+.product > .badge { background:#111216; color:#fff; } .product > .badge.sure { background:#06301b; color:#86f0b6; }
 
 /* Places to go: the photo is the tile */
 .place { position:relative; display:flex; flex-direction:column; align-items:stretch; justify-content:flex-end; gap:0; width:100%; min-height:236px; padding:0; border-radius:22px; background:none; color:#fff; font-weight:400; text-align:left; overflow:hidden; }
@@ -128,8 +120,7 @@ header h1 + small { display:block; margin-top:4px; }
 .place .words strong { font-size:1.08rem; } .place .words small, .place .words .note-line { color:rgb(255 255 255 / .84); }
 .place.good .line .price, .place.good .words .note-line { color:#7ff0b5; }
 .view > .icon { display:none; }
-.tint-0 { background:linear-gradient(160deg, #5b8ca3, #29414f); } .tint-1 { background:linear-gradient(160deg, #b9745a, #4b3140); } .tint-2 { background:linear-gradient(160deg, #4f9387, #1f3f45); }
-.tint-3 { background:linear-gradient(160deg, #7b7fae, #333a5c); } .tint-4 { background:linear-gradient(160deg, #a8697f, #40304c); } .tint-5 { background:linear-gradient(160deg, #6f9567, #2a4540); }
+.view { background:#2b3138; }
 
 /* ---- Choosing */
 .chips { display:flex; gap:7px; overflow-x:auto; margin:0 -16px 10px; padding:2px 16px; scrollbar-width:none; }
@@ -138,7 +129,6 @@ header h1 + small { display:block; margin-top:4px; }
 .chips small { font-size:.85rem; font-variant-numeric:tabular-nums; }
 .chips.wrap { flex-wrap:wrap; margin:0; padding:0; overflow:visible; }
 .chips [aria-pressed=true] { background:var(--act); color:var(--on-act); font-weight:600; }
-.chips [class^=hue][aria-pressed=true] { background:var(--ground); color:var(--deep); }
 .chips [aria-pressed=true] small { color:inherit; }
 .bar { position:sticky; z-index:3; top:env(safe-area-inset-top); display:grid; gap:6px; margin-inline:-16px; padding:8px 16px; background:var(--shelf); }
 .bar .chips { margin-bottom:0; }
@@ -199,7 +189,7 @@ dialog::backdrop { background:rgb(0 0 0 / .55); }
 .typing .actions { margin-bottom:-16px; padding-bottom:10px; }
 :is(dialog, .group) .small { margin-inline:0; }
 dialog .section { margin:20px 0 4px; }
-.picture { display:grid; place-items:center; height:270px; margin:0 -16px 18px; overflow:hidden; --ground:#f3f4f6; }
+.picture { display:grid; place-items:center; height:270px; margin:0 -16px 18px; background:var(--well); overflow:hidden; }
 .picture img { display:block; width:100%; height:270px; padding:18px; object-fit:contain; }
 .about { margin:0 0 10px; font-size:.97rem; overflow-wrap:anywhere; }
 .about small { display:block; margin-top:4px; }
@@ -268,7 +258,6 @@ td { padding:6px 0; border-top:1px solid var(--line); text-align:left; } td:last
 .group p { font-size:.95rem; } .group p + p { margin-top:8px; }
 .entry { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; min-height:54px; padding:8px 0; border-top:1px solid var(--line); border-radius:0; background:none; color:var(--ink); text-align:left; font-weight:600; }
 .entry small { display:block; font-weight:400; }
-.entry[class*=hue] { justify-content:flex-start; } .entry[class*=hue]::before { content:""; flex:none; width:34px; height:34px; border-radius:11px; background:var(--ground); }
 .entry > :last-child:not(:first-child) { flex:none; }
 .meter { height:10px; margin:8px 0; border-radius:5px; background:var(--well); overflow:hidden; }
 .meter i { display:block; height:100%; background:var(--ink); }
