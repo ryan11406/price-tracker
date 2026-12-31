@@ -206,8 +206,8 @@ export const TOPIC_FEEDS = [
 
 // Brand stores that publish their whole product list. Reading it is free, so these are checked every day.
 export const BRAND_STORES = [
-  { host: 'www.civivi.com', name: 'CIVIVI', about: 'folding knife' }, { host: 'www.keychron.com', name: 'Keychron', about: 'mechanical keyboard' },
-  { host: 'www.taylorstitch.com', name: 'Taylor Stitch', about: 'mens' }, { host: 'longislandwatch.com', name: 'Long Island Watch', about: 'automatic watch', many: true },
+  { host: 'www.keychron.com', name: 'Keychron', about: 'mechanical keyboard' },
+  { host: 'www.taylorstitch.com', name: 'Taylor Stitch', about: 'mens' },
   { host: 'www.gouletpens.com', name: 'Goulet Pens', about: 'fountain pen', many: true }, { host: 'bigidesign.com', name: 'Big Idea Design', about: 'edc' },
 ];
 export const PAGE = 120;

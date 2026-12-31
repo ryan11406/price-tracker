@@ -86,6 +86,8 @@ function place({ hint, own, ...d }, interests) {
   return [{ ...d, areas: [...new Set(kept.map((id) => outer(id, interests)))], kinds: [...kinds], ...(ids.length && !kept.length ? { stray: true } : {}) }];
 }
 const worthy = (r, c) => counts(r.store, c) && goodBrand(r.title, c.brands, true).ok;
+// What an interest searches for. No search is spent on a brand you never want to see.
+const phrases = (a, c) => a.finds.filter((f) => !goodBrand(f, c.brands).avoided);
 const itemImage = (i) => i?.offers?.find((o) => o.image)?.image || null;
 const TRIP_DAYS = 3;
 const routeHours = (r, now) => (Date.parse(r.out) - now < 75 * DAY ? 22 : 46);
@@ -443,9 +445,10 @@ export class Shelf {
 
   // ---- Interest areas: going rates, and real drops in them ----
   async checkArea(id, auto, again) {
-    const area = (await this.config()).interests.find((a) => a.id === id);
-    if (!area?.finds.length) return;
     const c = await this.config();
+    const mine = c.interests.find((a) => a.id === id);
+    const area = mine && { ...mine, finds: phrases(mine, c) };
+    if (!area?.finds.length) return;
     const { zone } = c;
     const guide = (await this.s.get(`area:${id}`)) || { at: 0, turn: 0, rates: {}, finds: [] };
     // again repeats one phrase, to fill in what an earlier search didn't save. It doesn't use up a turn.
@@ -671,7 +674,7 @@ export class Shelf {
     const room = Math.max(budget.perDay * 0.35, budget.perDay - others);
     const weights = new Map();
     for (const a of c.interests) {
-      if (!a.finds.length) continue;
+      if (!phrases(a, c).length) continue;
       const guide = await this.s.get(`area:${a.id}`);
       const luck = guide?.dry === undefined ? 0 : guide.dry === 0 ? 0.35 : guide.dry >= 2 ? -0.5 : 0;
       weights.set(a.id, 2 ** Math.max(-1.5, Math.min(1.5, a.level + luck + (c.learn === false ? 0 : gentle(faded(taste.areas[a.id], now)) / 4))));
@@ -775,7 +778,7 @@ export class Shelf {
     const c = await this.config();
     const list = [];
     if (c.flights.from) for (const l of c.flights.lengths) if (!(await this.s.get(`trips:${l}`))) list.push(() => this.checkTrips(l));
-    for (const a of c.interests) if (a.finds.length && !(await this.s.get(`area:${a.id}`))?.at) list.push(() => this.checkArea(a.id));
+    for (const a of c.interests) if (phrases(a, c).length && !(await this.s.get(`area:${a.id}`))?.at) list.push(() => this.checkArea(a.id));
     return list;
   }
   async firstRound() {
@@ -867,7 +870,7 @@ export class Shelf {
       const guide = await this.s.get(`area:${a.id}`);
       if (!guide) continue;
       for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && worthy(f, c)) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, sale: false, terms: null, source: f.store, find: f.find, seller: f.store, pick: false, areas: [a.id], hint: f.find });
-      for (const f of a.finds) if (guide.rates[f]?.length) rates.push({ area: outer(a.id, c.interests), kind: kindOf(f, a) && `${outer(a.id, c.interests)}/${kindOf(f, a)}`, name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => worthy(r, c) && !(a.max && r.price > a.max)) });
+      for (const f of phrases(a, c)) if (guide.rates[f]?.length) rates.push({ area: outer(a.id, c.interests), kind: kindOf(f, a) && `${outer(a.id, c.interests)}/${kindOf(f, a)}`, name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => worthy(r, c) && !(a.max && r.price > a.max)) });
     }
     const city = fareFeed(c.flights.from);
     const trips = {};

@@ -58,19 +58,21 @@ const app = {
   async connect() { const got = await callHelper('/ping'); app.sample = false; return got; },
   // Loads your locked setup if there's a newer one. code is given only when you've just typed it.
   async loadSetup(code) {
-    const [saved, seen] = await Promise.all([recall('setupCode'), recall('setupSeen')]);
+    const [saved, seen, blocks] = await Promise.all([recall('setupCode'), recall('setupSeen'), recall('setupBlocks')]);
     const use = code || saved;
     if (!use || app.sample) return 0;
     const res = await fetch('setup.json', { cache: 'no-cache' });
     if (!res.ok) throw new Error('Couldn’t get your setup. Check your connection and try again.');
     const box = await res.json();
-    const last = code ? 0 : seen || 0;
+    // Versions of the app before 21 read a setup without its list of brands to block, so that part is read once more.
+    const last = code ? 0 : blocks ? seen || 0 : Math.min(seen || 0, 25);
     if (box.v <= last) return 0;
     const setup = await openSetup(box, use);
     const blank = !app.state.config.flights.from;
     app.state = await callHelper('/config', mergeSetup(app.state.config, setup, last));
     await keep('setupCode', use);
     await keep('setupSeen', box.v);
+    await keep('setupBlocks', true);
     app.redraw();
     if (blank && app.state.ready.search) findTrips().catch(() => {});
     return app.state.config.interests.length;

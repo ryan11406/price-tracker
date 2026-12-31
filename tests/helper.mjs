@@ -411,15 +411,15 @@ test('interests share what items leave over, favorites come round sooner, and st
   assert.equal(hours({ price: 50, offers: [{ own: true, at: now }] }, h(50, 45)), 96, 'its own page is read free every day');
 });
 
-const goods = (...rows) => ({ products: rows.map(([title, price, was, more = {}], i) => ({ title, handle: `p${i}-${title.length}`, vendor: 'CIVIVI', product_type: '', variants: [{ price: String(price), compare_at_price: was ? String(was) : null, available: true }], images: [{ src: 'https://cdn.shopify.com/a.jpg?v=1' }], ...more })) });
+const goods = (...rows) => ({ products: rows.map(([title, price, was, more = {}], i) => ({ title, handle: `p${i}-${title.length}`, vendor: 'Big Idea Design', product_type: '', variants: [{ price: String(price), compare_at_price: was ? String(was) : null, available: true }], images: [{ src: 'https://cdn.shopify.com/a.jpg?v=1' }], ...more })) });
 test('brand stores are read free: real drops, no gift listings, no sold-out sizes, and you can add your own', async () => {
   const env = makeEnv({ SERPAPI_KEY: undefined });
-  let list = goods(['Elementum Folding Knife', 80], ['Praxis Folding Knife', 40, 60], ['🎁 CIVIVI Synergy3 Knife (Special Price)', 40, 90], ['Free Gift Pouch', 20, 40], ['Sold Out Knife', 30, 90, { variants: [{ price: '30', compare_at_price: '90', available: false }] }]);
-  await online([['www.civivi.com', () => list], ['shop.example.com', goods(['Olight flashlight', 30, 60, { vendor: 'Olight' }])], ['cdn.shopify.com', () => new Response(PNG, { headers: { 'Content-Type': 'image/jpeg' } })]], async (asked) => {
-    await call(env, '/config', { body: { interests: [{ id: 'knives', name: 'Knives', words: ['folding knife'], finds: [] }] } });
+  let list = goods(['Elementum Folding Knife', 80], ['Praxis Folding Knife', 40, 60], ['🎁 Big Idea Design Synergy3 Knife (Special Price)', 40, 90], ['Free Gift Pouch', 20, 40], ['Sold Out Knife', 30, 90, { variants: [{ price: '30', compare_at_price: '90', available: false }] }]);
+  await online([['bigidesign.com', () => list], ['shop.example.com', goods(['Olight flashlight', 30, 60, { vendor: 'Olight' }])], ['cdn.shopify.com', () => new Response(PNG, { headers: { 'Content-Type': 'image/jpeg' } })]], async (asked) => {
+    await call(env, '/config', { body: { interests: [{ id: 'knives', name: 'Knives', words: ['folding knife', 'edc'], finds: [] }] } });
     let { data } = await call(env, '/feeds', { body: {} });
-    assert.deepEqual(data.stores.map((s) => s.name), ['CIVIVI'], 'only stores that suit an interest');
-    assert.deepEqual(data.deals.map((d) => [d.title, d.proof, d.areas[0]]), [['CIVIVI Praxis Folding Knife', 'store', 'knives']]);
+    assert.deepEqual(data.stores.map((s) => s.name), ['Big Idea Design'], 'only stores that suit an interest');
+    assert.deepEqual(data.deals.map((d) => [d.title, d.proof, d.areas[0]]), [['Big Idea Design Praxis Folding Knife', 'store', 'knives']]);
     list = goods(['Elementum Folding Knife', 60], ['Praxis Folding Knife', 40, 60]);
     await env.shelf.tick(Date.now());
     ({ data } = await call(env, '/state'));
@@ -428,7 +428,7 @@ test('brand stores are read free: real drops, no gift listings, no sold-out size
     assert.match(asked.at(-1).url, /width=640/);
     assert.equal((await call(env, '/watch', { body: { link: 'nostore.example.org' } })).status, 422);
     ({ data } = await call(env, '/watch', { body: { link: 'shop.example.com', area: 'knives' } }));
-    assert.deepEqual(data.stores.map((s) => [s.host, s.own]), [['www.civivi.com', false], ['shop.example.com', true]]);
+    assert.deepEqual(data.stores.map((s) => [s.host, s.own]), [['bigidesign.com', false], ['shop.example.com', true]]);
     assert.ok(data.deals.some((d) => d.title === 'Olight flashlight'));
     assert.equal((await call(env, '/watch', { body: { link: 'https://shop.example.com/x' } })).status, 400);
     assert.equal((await call(env, '/watch/shop.example.com', { method: 'DELETE' })).data.stores.length, 1);
@@ -567,13 +567,29 @@ test('an interest inside another shows under it and keeps its own budget', async
 
 test('words an interest leaves out also remove deals already found for it', async () => {
   const env = makeEnv();
-  await online([['google_shopping', shop(['Civivi Folding Knife', 40, 'BladeHQ', { extracted_old_price: 80 }])]], async () => {
+  await online([['google_shopping', shop(['Kizer Folding Knife', 40, 'BladeHQ', { extracted_old_price: 80 }])]], async () => {
     const knives = { id: 'knives', name: 'Knives', words: ['folding knife'], finds: ['folding knife'] };
     await call(env, '/config', { body: { interests: [knives] } });
     await env.shelf.checkArea('knives');
     assert.equal((await call(env, '/state')).data.deals.length, 1);
-    await call(env, '/config', { body: { interests: [{ ...knives, skip: ['civivi'] }] } });
+    await call(env, '/config', { body: { interests: [{ ...knives, skip: ['kizer'] }] } });
     assert.equal((await call(env, '/state')).data.deals.length, 0);
+  });
+});
+
+test('a brand you never want is gone from every interest, search and list, and no search is spent on it', async () => {
+  const env = makeEnv();
+  await online([['google_shopping', shop(['Kizer Folding Knife', 40, 'BladeHQ', { extracted_old_price: 80 }], ['Leatherman Wave Multitool', 60, 'BladeHQ', { extracted_old_price: 120 }], ['SOG PowerPint Multitool', 30, 'BladeHQ', { extracted_old_price: 60 }])], ['dealnews.com', rss(['SOG Multitool for $20', 'https://www.dealnews.com/a'], ['SOG Socks for $9', 'https://www.dealnews.com/b'])]], async (asked) => {
+    await call(env, '/config', { body: { interests: [{ id: 'edc', name: 'EDC', words: ['multitool'], finds: ['multitool'] }, { id: 'knives', name: 'Knives', words: ['sog'], finds: ['sog knife'] }] } });
+    await env.shelf.checkArea('edc');
+    await call(env, '/feeds', { body: {} });
+    assert.ok((await call(env, '/state')).data.deals.filter((d) => /sog/i.test(d.title)).length >= 2);
+    const { data } = await call(env, '/config', { body: { brands: { strict: true, liked: [], avoided: ['SOG'] } } });
+    assert.deepEqual(data.deals.map((d) => d.title), ['Leatherman Wave Multitool']);
+    assert.equal(data.toStart, 0);
+    const before = asked.length;
+    await env.shelf.checkArea('knives');
+    assert.equal(asked.length, before);
   });
 });
 

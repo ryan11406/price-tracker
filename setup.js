@@ -24,7 +24,9 @@ export async function openSetup(box, code) {
 const print = (a) => JSON.stringify([a.name, a.level || 0, a.words, a.skip || [], a.finds, a.extra || null, ...(a.used ? [true] : []), ...(a.max ? [a.max] : []), ...(a.in ? [a.in] : []), ...(a.kinds?.length ? [a.kinds.map((k) => [k.name, k.words])] : [])]);
 // versions holds every list of interests so far, newest last. An interest that still matches an older version hasn't been
 // touched by you, so it's updated. One you edited is left alone, and one you removed doesn't come back.
-export function mergeSetup(config, { versions, flights }, seen = 0) {
+// avoid holds brands never to show in any interest, as [version it was added, names]. Each is added once, so one you
+// take off the list in Settings stays off, and one you've said you like is never blocked.
+export function mergeSetup(config, { versions, flights, avoid = [] }, seen = 0) {
   const next = versions.at(-1);
   const older = versions.slice(0, -1).flat();
   const yours = new Map(config.interests.map((a) => [a.id, a]));
@@ -34,6 +36,9 @@ export function mergeSetup(config, { versions, flights }, seen = 0) {
   const added = config.interests.filter((a) => !next.some((n) => n.id === a.id));
   // The app's own starter interests make way the first time.
   const kept = seen ? added : added.filter((a) => !STARTERS.has(a.id));
-  return { interests: [...list, ...kept], ...(config.flights.from ? {} : { flights }) };
+  const same = (x, y) => x.toLowerCase() === y.toLowerCase();
+  const { liked = [], avoided = [] } = config.brands || {};
+  const block = avoid.filter(([since]) => since > seen).flatMap(([, names]) => names).filter((n) => ![...liked, ...avoided].some((x) => same(x, n)));
+  return { interests: [...list, ...kept], ...(block.length ? { brands: { ...config.brands, avoided: [...avoided, ...block] } } : {}), ...(config.flights.from ? {} : { flights }) };
 }
 const STARTERS = new Set(['food']);

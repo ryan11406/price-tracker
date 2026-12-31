@@ -78,6 +78,11 @@ test('the locked setup opens only with its code, updates what you left alone, an
   const later = mergeSetup({ interests: [a('pens', ['pen']), a('bags', ['my bag']), a('mine', ['mine'])], flights: { from: 'LAX' } }, setup, 1);
   assert.deepEqual(finds(later), { pens: 'good pen', bags: 'my bag', lamps: 'lamp', mine: 'mine' });
   assert.equal(later.flights, undefined);
+  // Brands never to show: added once, even when an interest was edited, and not if you like one or took it off the list.
+  const block = { ...setup, avoid: [[1, ['Old']], [2, ['Junk', 'Fine', 'Bad']]] };
+  const mine = (brands) => mergeSetup({ interests: [a('bags', ['my bag'])], flights: { from: 'LAX' }, brands }, block, 1).brands;
+  assert.deepEqual(mine({ strict: true, liked: ['fine'], avoided: ['junk'] }), { strict: true, liked: ['fine'], avoided: ['junk', 'Bad'] });
+  assert.equal(mergeSetup({ interests: [], flights: { from: 'LAX' }, brands: { liked: [], avoided: [] } }, block, 2).brands, undefined);
 });
 
 test('interests can all be picked, then dropped one at a time', async () => {
