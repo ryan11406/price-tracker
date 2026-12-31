@@ -96,6 +96,7 @@ const itemImage = (i) => i?.offers?.find((o) => o.image)?.image || null;
 const TRIP_DAYS = 3;
 const routeHours = (r, now) => (Date.parse(r.out) - now < 75 * DAY ? 22 : 46);
 const id8 = () => crypto.randomUUID().slice(0, 8);
+const comma = (parts) => parts.filter(Boolean).join(', ');
 const dollars = (n) => '$' + (Number.isInteger(n) ? n.toLocaleString('en-US') : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 export class Shelf {
@@ -607,12 +608,30 @@ export class Shelf {
     await this.s.put('feedsAt', now);
     await this.s.put('feedsV', 4);
     // Only single products are worth a notification.
-    const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && tidyPost(p, config.brands)?.sale === false && goodBrand(p.title, config.brands).ok && place({ title: p.title, price: p.price, areas: this.areasOf(p, config.interests) }, config.interests)[0]?.areas.length);
+    const found = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && tidyPost(p, config.brands)?.sale === false && goodBrand(p.title, config.brands).ok && place({ title: p.title, price: p.price, areas: this.areasOf(p, config.interests) }, config.interests)[0]?.areas.length);
+    // The best ones go first, and the alert remembers them, so each can be opened from it.
+    const mine = oncePer(found.map((p) => this.brief(p, config)), new Set((await this.s.get('hidden')) || [])).sort((a, b) => (b.was ? 1 - b.price / b.was : 0) - (a.was ? 1 - a.price / a.was : 0) || b.at - a.at).slice(0, 20);
     const last = (await this.s.get('dealtold')) || 0;
     if (config.alerts.deals && mine.length && now - last > 20 * HOUR) {
       await this.s.put('dealtold', now);
-      await this.tell({ kind: 'deal', title: mine.length === 1 ? 'A new deal in your interests' : `${mine.length} new deals in your interests`, text: mine.slice(0, 2).map((p) => p.title).join(' / ').slice(0, 180) }, true);
+      await this.tell({ kind: 'deal', title: mine.length === 1 ? 'A new deal in your interests' : `${mine.length} new deals in your interests`, text: comma([...mine.slice(0, 2).map((p) => `${p.title}${p.price > 0 ? ` ${dollars(p.price)}` : ''}`), mine.length > 2 ? `and ${mine.length - 2} more` : '']).slice(0, 180), deals: mine }, true);
     }
+  }
+
+  // One post as an alert keeps it: enough to show and open, even after the post is gone.
+  brief(p, c) {
+    const t = tidyPost(p, c.brands);
+    return { ...t, id: p.id, price: p.price ?? null, link: p.link, at: p.at, source: sourceName(p.from), seller: p.seller || null, brand: goodBrand(p.title, c.brands).brand, plain: false, areas: place({ title: t.title, price: p.price, areas: this.areasOf(p, c.interests) }, c.interests)[0]?.areas || [] };
+  }
+  // The deals inside each alert, as they stand now. Alerts from before version 23 kept only text, so theirs are found by title.
+  alertDeals(alerts, posts, hidden, c) {
+    const now = new Map(posts.map((p) => [p.id, p]));
+    return alerts.map((a) => {
+      if (a.kind !== 'deal') return a;
+      const named = a.deals ? [] : a.text.split(' / ').filter((t) => t.length > 12);
+      const deals = a.deals || posts.filter((p) => p.from !== 'fd' && named.some((t) => p.title.startsWith(t)) && tidyPost(p, c.brands)).map((p) => this.brief(p, c));
+      return { ...a, deals: deals.filter((d) => !hidden.has(d.id) && !goodBrand(d.title, c.brands).avoided).map((d) => ({ ...d, pic: !!now.get(d.id)?.image, about: now.get(d.id)?.text || null, gone: !now.has(d.id) })) };
+    });
   }
 
   // Editors pick what goes in most of these feeds. Where members post, the seller has to be one that counts.
@@ -737,8 +756,11 @@ export class Shelf {
   // ---- Alerts ----
   async tell(alert, push) {
     const row = { id: id8(), at: Date.now(), seen: false, ...alert };
-    await this.s.put('alerts', [row, ...((await this.s.get('alerts')) || [])].slice(0, 60));
-    if (push && !this.byHand) await this.s.put('queue', [...((await this.s.get('queue')) || []), row].slice(-20));
+    // Posts last six days, so older alerts let go of theirs.
+    const older = ((await this.s.get('alerts')) || []).map((a) => (a.deals?.length && row.at - a.at > 7 * DAY ? { ...a, deals: [] } : a));
+    await this.s.put('alerts', [row, ...older].slice(0, 60));
+    const { deals: _d, ...short } = row;
+    if (push && !this.byHand) await this.s.put('queue', [...((await this.s.get('queue')) || []), short].slice(-20));
   }
   async keys() {
     let keys = await this.s.get('vapid');
@@ -768,7 +790,7 @@ export class Shelf {
     const gone = new Set();
     for (const a of list) for (const sub of subs) {
       if (gone.has(sub.endpoint)) continue;
-      const to = a.kind === 'item' || a.kind === 'route' ? `#${a.kind}=${a.ref}` : a.kind === 'trip' ? '#flights' : '#deals';
+      const to = a.kind === 'item' || a.kind === 'route' ? `#${a.kind}=${a.ref}` : a.kind === 'trip' ? '#flights' : a.kind === 'deal' ? `#alert=${a.id}` : '#alerts';
       if (await send(sub, { title: a.title, body: a.text, url: './' + to }, keys, this.env.APP_URL) === 'gone') gone.add(sub.endpoint);
     }
     if (gone.size) await this.s.put('subs', ((await this.s.get('subs')) || []).filter((x) => !gone.has(x.endpoint)));
@@ -887,7 +909,7 @@ export class Shelf {
       now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals.flatMap((d) => place(d, c.interests)), taste, c, now).slice(0, 320),
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
       fares: posts.filter((p) => p.from === 'fd' && !hidden.has(p.id)).map(({ from, seller: _s, topics: _p, sure: _q, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
-      alerts: (await this.s.get('alerts')) || [], budget, stores, every: known([...(await this.pace())].map(([id, d]) => [id, Math.round(d * 10) / 10])), feeds: (await this.s.get('feedsV')) === 4 ? Object.values((await this.s.get('feeds')) || {}) : [],
+      alerts: this.alertDeals((await this.s.get('alerts')) || [], posts, hidden, c), budget, stores, every: known([...(await this.pace())].map(([id, d]) => [id, Math.round(d * 10) / 10])), feeds: (await this.s.get('feedsV')) === 4 ? Object.values((await this.s.get('feeds')) || {}) : [],
       ready: { search: !!this.env.SERPAPI_KEY, push: ((await this.s.get('subs')) || []).length > 0 }, ticked: (await this.s.get('ticked')) || null, trouble: (await this.s.get('trouble')) || null, toStart: (await this.waiting()).length, dropped: allPosts.length - fairPosts.length, unbranded: deals.filter((d) => d.plain).length, enough: ENOUGH,
     };
   }

@@ -260,13 +260,13 @@ function openRate(r) {
 
 const avoid = (brand, after) => btn(`No more ${brand}`, async (e) => { if (confirm(`Stop recommending ${brand}? You can undo this in Settings, under Good brands.`) && await run(e.target, () => send('/brands', { avoid: brand }))) { after(); toast(`${brand} won’t be recommended`); } }, 'quiet');
 
-function openDeal(d) {
+function openDeal(d, back) {
   learned('open', d);
   const go = openLink('Open deal', d.link);
   go.addEventListener('click', () => learned('go', d));
   // The search belongs to the interest that asked for it, which may sit inside the one shown.
   const asked = app.state.config.interests.find((a) => a.finds.includes(d.find))?.id;
-  const again = d.find && !d.pic && asked ? btn('Load picture, uses 1 search', () => run(again, async () => { await send(`/areas/${asked}`, { find: d.find }); const now = app.state.deals.find((x) => x.id === d.id); if (now?.pic) openDeal(now); else { again.remove(); toast('No picture for this one'); } }), 'quiet wide gap-below') : null;
+  const again = d.find && !d.pic && asked ? btn('Load picture, uses 1 search', () => run(again, async () => { await send(`/areas/${asked}`, { find: d.find }); const now = app.state.deals.find((x) => x.id === d.id); if (now?.pic) openDeal(now, back); else { again.remove(); toast('No picture for this one'); } }), 'quiet wide gap-below') : null;
   sheet(d.title,
     d.pic ? picturePart('deal', d.id, d.title) : again,
     el('div', { className: 'facts' + (d.proof === 'seen' ? ' good' : '') }, priceLine({ price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen' }), el('small', comma(proofText(d), d.find || !d.source ? `at ${d.source}` : d.seller && d.seller !== d.source ? `${d.seller}, posted on ${d.source}` : d.source, ago(d.at), caution(d.seller || d.source)))),
@@ -275,13 +275,26 @@ function openDeal(d) {
     d.proof === 'store' ? el('p', { className: 'small' }, 'That earlier price is the store’s own claim. Haggle hasn’t seen it charge that much, so the badge stays gray.') : null,
     d.about && !d.fare && !d.find ? el('p', { className: 'small' }, 'Posted deals can end at any time. Check the price on the store’s page.') : null,
     d.brand || d.fare ? null : d.plain ? el('p', { className: 'small' }, 'This title doesn’t name a brand on your good list, so it only shows when the filter includes everything else.') : null,
-    el('div', { className: 'row' }, d.fare || d.sale ? null : btn('Track this item', () => addItem({ name: d.title, area: d.areas[0] }), 'quiet'), btn('Hide', async (e) => { if (await run(e.target, () => send('/hide', { id: d.id }))) { closeSheet(); learned('hide', d); } }, 'quiet'), d.brand ? avoid(d.brand, closeSheet) : null),
+    d.gone ? el('p', { className: 'small' }, 'This post is no longer listed, so the deal may be over.') : null,
+    el('div', { className: 'row' }, back ? btn('Back', back, 'quiet') : null, d.fare || d.sale ? null : btn('Track this item', () => addItem({ name: d.title, area: d.areas[0] }), 'quiet'), btn('Hide', async (e) => { if (await run(e.target, () => send('/hide', { id: d.id }))) { closeSheet(); learned('hide', d); } }, 'quiet'), d.brand ? avoid(d.brand, closeSheet) : null),
     actions(go));
 }
 
+// A deal named in an alert. The one in your list is used if it's still there, since it knows more.
+const alertDeal = (d, back) => { const now = app.state.deals.find((x) => x.id === d.id) || d; return el('button', { type: 'button', className: 'entry find', onclick: () => openDeal(now, back) }, photo('deal', d.id, d.pic), el('span', {}, now.title, el('small', comma(d.gone ? 'May be over' : cut(now) ? `${cut(now)}% ${now.low ? 'less' : 'off'}` : null, now.seller || now.source))), now.price > 0 ? priceText(now.price) : null); };
+// One alert's deals. False if this phone hasn't heard of that alert yet.
+export function openAlert(id) {
+  const a = app.state.alerts.find((x) => x.id === id);
+  if (!a) return false;
+  const again = () => openAlert(id);
+  if (!a.deals?.length) openAlerts(); else if (a.deals.length === 1) openDeal(app.state.deals.find((x) => x.id === a.deals[0].id) || a.deals[0]); else sheet(a.title, el('p', { className: 'small' }, ago(a.at)), a.deals.map((d) => alertDeal(d, again)));
+  if (!a.seen) send('/seen', {}).catch(() => {});
+  return true;
+}
 export function openAlerts() {
   const { alerts } = app.state;
   sheet('Alerts', alerts.length ? alerts.map((a) => {
+    if (a.deals?.length) return el('div', { className: 'news' }, el('h3', a.title), el('small', ago(a.at)), a.deals.slice(0, 3).map((d) => alertDeal(d, openAlerts)), a.deals.length > 3 ? btn(`See all ${a.deals.length}`, () => openAlert(a.id), 'quiet wide') : null);
     const go = a.kind === 'item' && app.state.items.some((i) => i.id === a.ref) ? () => openItem(a.ref) : a.kind === 'route' && app.state.routes.some((r) => r.id === a.ref) ? () => openRoute(a.ref) : () => { closeSheet(); app.go(a.kind === 'trip' ? 'flights' : 'deals'); };
     return btn('', go, 'entry').appendChild(el('span', {}, a.title, el('small', comma(a.text, ago(a.at))))).parentNode;
   }) : el('p', 'Nothing yet. You’ll see target prices, real drops and cheap fares here.'));

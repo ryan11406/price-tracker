@@ -1,7 +1,7 @@
 // Start-up, the tabs, and talking to the helper.
 import { $, el, btn, toast, readySheets, closeSheet, ago } from './ui.js';
 import { recall, keep } from './store.js';
-import { useApp, drawDeals, drawItems, drawFlights, addSheet, openItem, openRoute, findTrips, loadView } from './screens.js';
+import { useApp, drawDeals, drawItems, drawFlights, addSheet, openItem, openRoute, openAlert, openAlerts, findTrips, loadView } from './screens.js';
 import { drawSettings } from './settings.js';
 import { openSetup, mergeSetup } from './setup.js';
 import { sampleState, sampleApi, samplePicture } from './demo.js';
@@ -108,12 +108,15 @@ function drawNotice() {
   ].filter(Boolean));
 }
 
-const follow = (hash) => {
-  const [, kind, id] = /^#(item|route|flights|deals)(?:=([\w-]+))?$/.exec(hash || '') || [];
-  if (!kind) return;
-  app.go({ item: 'items', route: 'flights' }[kind] || kind);
-  if (kind === 'item') openItem(id); else if (kind === 'route') openRoute(id);
+// Opens what a notification is about. False when this phone hasn't heard of that alert yet, unless it's the last try.
+const follow = (hash, last = true) => {
+  const [, kind, id] = /^#(item|route|flights|deals|alerts|alert)(?:=([\w-]+))?$/.exec(hash || '') || [];
+  if (!kind) return true;
+  if (kind === 'alert' && !last && !app.state.alerts.some((a) => a.id === id)) return false;
+  app.go({ item: 'items', route: 'flights', alert: 'deals', alerts: 'deals' }[kind] || kind);
+  if (kind === 'item') openItem(id); else if (kind === 'route') openRoute(id); else if (kind === 'alerts' || (kind === 'alert' && !openAlert(id))) openAlerts();
   history.replaceState(null, '', './');
+  return true;
 };
 
 (async () => {
@@ -126,10 +129,10 @@ const follow = (hash) => {
   app.sample = !((await recall('url')) && (await recall('code')));
   app.state = app.sample ? sampleState() : (await recall('state')) || null;
   const link = location.hash;
-  if (app.state) { app.redraw(); follow(link); }
+  let done = false;
+  if (app.state) { app.redraw(); done = follow(link, app.sample); }
   if (!app.sample) {
-    const had = !!app.state;
-    try { await app.refresh(); if (!had) follow(link); app.newSetup(); } catch (e) {
+    try { await app.refresh(); if (!done) follow(link); app.newSetup(); } catch (e) {
       // Connected before, but nothing is saved here yet and the helper can't be reached.
       $('view').replaceChildren(el('header', {}, el('h1', 'Haggle')), el('div', { className: 'panel' }, el('h2', 'Can’t load your prices'), el('p', e.message), btn('Try again', () => location.reload())));
     }

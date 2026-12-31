@@ -197,6 +197,43 @@ test('alerts reach the phone in the day, wait at night, and forget phones that l
   });
 });
 
+test('a deal alert keeps its deals so each can be opened, and its notification leads to them', async () => {
+  const env = makeEnv();
+  const now = new Date().toUTCString();
+  await online([['dealnews', rss(['Olight Baton Flashlight for $40', 'https://www.dealnews.com/a', now], ['Fenix PD36R Flashlight for $60', 'https://www.dealnews.com/b', now], ['Streamlight Flashlight for $30', 'https://www.dealnews.com/c', now])]], async () => {
+    await call(env, '/config', { body: { interests: [{ id: 'edc', name: 'EDC', words: ['flashlight'], finds: [] }], alerts: { deals: true } } });
+    await env.shelf.readFeeds();
+    let { data } = await call(env, '/state');
+    const [a] = data.alerts;
+    assert.equal(a.title, '3 new deals in your interests');
+    assert.match(a.text, /\$\d+, .* and 1 more$/);
+    assert.equal(a.deals.length, 3);
+    for (const d of a.deals) { assert.ok(d.title && d.price && /^https:/.test(d.link) && d.source && !d.gone); assert.deepEqual(d.areas, ['edc']); assert.ok(data.deals.some((x) => x.id === d.id)); }
+    const queue = env.map.get('queue') || [];
+    assert.ok(queue.every((q) => !q.deals), 'the queue stays small');
+    // A brand blocked later leaves old alerts too, and so does a hidden deal.
+    await call(env, '/hide', { body: { id: a.deals.find((d) => /Fenix/.test(d.title)).id } });
+    data = (await call(env, '/config', { body: { brands: { avoided: ['Olight'] } } })).data;
+    assert.deepEqual(data.alerts[0].deals.map((d) => d.title), ['Streamlight Flashlight']);
+    // Once the post has gone, the deal can still be opened.
+    env.map.set('posts', []);
+    data = (await call(env, '/state')).data;
+    assert.equal(data.alerts[0].deals[0].gone, true);
+    assert.equal(data.alerts[0].deals[0].price, 30);
+  });
+});
+
+test('an alert from before deals were kept finds the ones it names', async () => {
+  const env = makeEnv();
+  await online([['dealnews', rss(['Olight Baton Flashlight for $40', 'https://www.dealnews.com/a'], ['Fenix PD36R Flashlight for $60', 'https://www.dealnews.com/b'])]], async () => {
+    await call(env, '/config', { body: { interests: [{ id: 'edc', name: 'EDC', words: ['flashlight'], finds: [] }] } });
+    await call(env, '/feeds', { body: {} });
+    await env.shelf.tell({ kind: 'deal', title: '10 new deals in your interests', text: 'Olight Baton Flashlight for $40 / Fenix PD36R Flashlight for $6' }, false);
+    const { data } = await call(env, '/state');
+    assert.deepEqual(data.alerts[0].deals.map((d) => d.price).sort(), [40, 60]);
+  });
+});
+
 test('backup goes round, keeps keys out, and refuses junk', async () => {
   const env = makeEnv();
   await call(env, '/push');
