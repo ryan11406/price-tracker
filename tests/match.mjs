@@ -92,7 +92,7 @@ test('leave-out words keep the wrong things away', () => {
 
 test('brands: the real maker is found, and borrowed names are not', () => {
   const listing = [
-    ['DEWALT 20V MAX Cordless Drill', 'DeWalt'], ['Men\'s Levi\'s 511 Slim Jeans', 'Levi\'s'], ['Spyderco Para 3 Folding Knife', 'Spyderco'], ['Coast G20 Flashlight', 'Coast'], ['Golf Balls by Titleist', 'Titleist'], ['Olight Baton 4 Flashlight', 'Olight'],
+    ['DEWALT 20V MAX Cordless Drill', 'DeWalt'], ['Men\'s Levi\'s 511 Slim Jeans', 'Levi\'s'], ['Spyderco Para 3 Folding Knife', 'Spyderco'], ['Cobra Darkspeed Driver', 'Cobra'], ['Golf Balls by Titleist', 'Titleist'], ['Olight Baton 4 Flashlight', 'Olight'],
     ['20V Battery Compatible with DeWalt', null], ['DeWalt 20V Battery Replacement 6.0Ah 2 Pack', null], ['PAGANI DESIGN Automatic Watch Seiko NH35 Movement', null], ['Tesla Model 3 Floor Mats All Weather', null], ['iPhone 17 Case Magnetic Clear', null],
     ['Tesla Model 3 Mats by JKSMART', null], ['FNNEMGE Tactical Flashlight 100000 Lumens', null], ['COOFANDY Mens Oxford Shirt', null], ['Drone with Camera for Adults 4K', null], ['Ridged floor tray', null], ['', null],
   ];

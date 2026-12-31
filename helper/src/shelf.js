@@ -52,7 +52,7 @@ export function cleanConfig(c = {}, was = START) {
     alerts: Object.fromEntries(Object.entries({ ...was.alerts, ...(c.alerts || {}) }).filter(([k]) => k in START.alerts).map(([k, v]) => [k, !!v])),
     learn: c.learn === undefined ? was.learn !== false : !!c.learn,
     stores: { strict: (c.stores?.strict ?? was.stores?.strict) !== false, trusted: words(c.stores?.trusted ?? was.stores?.trusted ?? [], 80) },
-    brands: { strict: (c.brands?.strict ?? was.brands?.strict) !== false, liked: words(c.brands?.liked ?? was.brands?.liked ?? [], 80), avoided: words(c.brands?.avoided ?? was.brands?.avoided ?? [], 80) },
+    brands: { strict: (c.brands?.strict ?? was.brands?.strict) !== false, liked: words(c.brands?.liked ?? was.brands?.liked ?? [], 200), avoided: words(c.brands?.avoided ?? was.brands?.avoided ?? [], 200) },
     // Extra brand stores you asked it to read, by web address.
     watch: (Array.isArray(c.watch) ? c.watch : was.watch || []).map((w) => ({ host: text(w.host, 80).toLowerCase(), name: text(w.name, 60), area: text(w.area, 40) || null })).filter((w) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(w.host) && w.name).slice(0, 20),
     zone,
