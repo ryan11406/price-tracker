@@ -10,7 +10,7 @@ const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 
 test('every app file is kept for offline use', () => {
   const listed = [...read('sw.js').match(/FILES = \[(.*?)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  const here = readdirSync(new URL('..', import.meta.url)).filter((f) => /\.(js|css|html|webmanifest|png)$/.test(f) && f !== 'sw.js');
+  const here = readdirSync(new URL('..', import.meta.url)).filter((f) => /\.(js|css|html|webmanifest|png|woff)$/.test(f) && f !== 'sw.js');
   assert.deepEqual(here.filter((f) => !listed.includes(f)), []);
   assert.deepEqual(listed.filter((f) => f !== './' && !here.includes(f)), []);
 });

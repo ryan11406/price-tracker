@@ -1,5 +1,5 @@
 // Interests, trip options, alerts, the helper, backup and privacy.
-import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, sheet, closeSheet, actions, run, toast, ago, dollars, topInterests } from './ui.js';
+import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, sheet, closeSheet, actions, run, toast, ago, dollars, topInterests, hue } from './ui.js';
 import { VIBE, homeBox, readCode, findTrips } from './screens.js';
 import { recall, keep } from './store.js';
 
@@ -43,7 +43,7 @@ export function drawSettings(app, focus) {
     el('header', {}, el('h1', 'Settings')),
     group('interests', 'Interests', topInterests(c.interests).length > 4 ? `${topInterests(c.interests).length} interests` : topInterests(c.interests).map((a) => a.name).join(', '),
       el('p', { className: 'small' }, `Deals are matched by words. Each one also gets its own store searches. The ones you like most, and the ones that turn up drops, come round more often.`),
-      topInterests(c.interests).map((a) => btn('', () => editInterest(app, a, save), 'entry').appendChild(el('span', {}, a.name, el('small', s.every?.[a.id] ? `Stores searched ${often(s.every[a.id])}` : 'Matched to deal posts only'))).parentNode),
+      topInterests(c.interests).map((a) => btn('', () => editInterest(app, a, save), `entry ${hue(a.id)}`).appendChild(el('span', {}, a.name, el('small', `${a.max ? `Up to ${dollars(a.max)}` : 'Any price'}, ${s.every?.[a.id] ? `searched ${often(s.every[a.id])}` : 'deal posts only'}`))).parentNode),
       btn('Add an interest', () => editInterest(app, null, save), 'quiet wide')),
     group('learning', 'Learning', c.learn ? 'On' : 'Off', learning(app, save)),
     group('stores', 'Trusted stores', c.stores.strict ? 'Trusted only' : 'Any store', trustedStores(app)),
@@ -63,7 +63,7 @@ export function drawSettings(app, focus) {
       el('div', { className: 'row' }, btn('Save a backup file', (e) => run(e.target, () => backup(app)), 'quiet'), el('label', { className: 'button quiet' }, 'Restore from file', file))),
     group('privacy', 'Privacy', '', el('p', 'Your list, targets and price history are kept in your own helper on Cloudflare, and a copy stays on this phone. Item names, airports and dates go to SerpApi, which runs the Google searches. Stores you link see the helper reading their page. Deal posts come from DealNews, 9to5Toys, The Flight Deal and any extra site you pick, and are matched inside your helper. Brand stores see the helper reading their product list. Pictures are fetched by your helper, so stores and deal sites don’t see you looking. What it learns from your taps stays there too.'),
       btn('Delete everything in the helper', (e) => { if (confirm('Delete every tracked item, flight and price history? This can’t be undone.')) run(e.target, async () => { await app.api('/data', null, 'DELETE'); await app.refresh(); toast('Everything was deleted'); }); }, 'danger wide')),
-    el('p', { className: 'small' }, 'Version 17'),
+    el('p', { className: 'small' }, 'Version 18'),
   ];
 }
 const often = (d) => (d < 1.5 ? 'about every day' : d < 6.5 ? `about every ${Math.round(d)} days` : d < 10 ? 'about once a week' : `about every ${Math.round(d / 7)} weeks`).replace('every 1 weeks', 'once a week');

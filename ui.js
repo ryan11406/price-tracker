@@ -14,6 +14,9 @@ export const btn = (text, onclick, className = '', label) => {
 };
 // Interests that aren’t tucked inside another one.
 export const topInterests = (all) => all.filter((a) => !all.some((p) => p.id === a.in));
+// Each interest has its own color, on its photos, its chip and its row in Settings. Ones you add get one from their id.
+const HUES = { watches: 0, luxwatches: 0, knives: 1, edc: 2, golf: 3, tech: 4, computers: 5, drones: 6, shooting: 7, tesla: 7, making: 8, printers: 8, tools: 9, style: 10, gym: 6, food: 2, cooking: 9, fishing: 5 };
+export const hue = (id) => (id ? `hue-${HUES[id] ?? [...id].reduce((t, c) => t + c.charCodeAt(0), 0) % 11}` : 'hue-none');
 export const field = (label, control, hint) => el('label', { className: 'field' }, el('span', label), control, hint ? el('small', hint) : null);
 export const textBox = (value = '', props = {}) => el('input', { type: 'text', value: value ?? '', autocomplete: 'off', ...props });
 export const moneyBox = (value) => textBox(value, { inputMode: 'decimal', placeholder: 'None' });
@@ -59,9 +62,9 @@ export const badge = (off, sure, less) => (off >= 1 ? el('span', { className: 'b
 export const priceLine = ({ price, was, off, sure, less, tag, extra }) => el('span', { className: 'line' }, price > 0 || !tag ? priceText(price) : el('span', { className: 'price word' }, tag), was ? el('s', {}, el('span', { className: 'vh' }, 'was '), dollars(was)) : null, badge(off, sure, less), extra);
 
 // A photo card: picture on the left, then name, price and where it's from.
-export function card({ photo, title, meta, note, good, onclick, big, ...cost }) {
-  return el('button', { type: 'button', className: 'card' + (good ? ' good' : '') + (big ? ' hero' : ''), onclick }, photo,
-    el('span', { className: 'words' }, big ? el('span', { className: 'flag' }, big) : null, el('strong', title), priceLine(cost), note ? el('small', { className: 'note-line' }, note) : null, meta ? el('small', meta) : null));
+export function card({ photo, title, meta, note, good, onclick, ...cost }) {
+  return el('button', { type: 'button', className: 'card' + (good ? ' good' : ''), onclick }, photo,
+    el('span', { className: 'words' }, el('strong', title), priceLine(cost), note ? el('small', { className: 'note-line' }, note) : null, meta ? el('small', meta) : null));
 }
 
 // ---- Sheets and messages ----

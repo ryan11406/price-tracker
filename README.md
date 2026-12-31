@@ -20,6 +20,7 @@ Amazon mostly stays out of Google Shopping in the US, so items and interests tak
 - `setup.json` is a locked copy of the owner's interests and airports. Only their setup code opens it. `tools/seal-setup.mjs` makes it.
 - Tests: `npm test`
 - After changing any app file, raise the number in `sw.js`, or phones keep the old copy.
+- Each interest has a color (`HUES` in `ui.js`, `.hue-` in `style.css`). `display.woff` is Instrument Sans Bold, under the license in `display-OFL.txt`.
 - No keys or personal details belong in this repo. Keys live only in Cloudflare's encrypted secrets, and what you track lives only in your helper.
 
 App files: `app.js` start-up and helper calls, `screens.js` Deals, Items and Flights, `settings.js`, `ui.js` shared pieces, `chart.js`, `demo.js` sample data.

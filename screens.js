@@ -1,5 +1,5 @@
 // Deals, Items and Flights, and the sheets that open from them.
-import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, priceText, dollars, ago, openLink, sheet, closeSheet, actions, run, toast, icon, badge, card, priceLine, topInterests } from './ui.js';
+import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, priceText, dollars, ago, openLink, sheet, closeSheet, actions, run, toast, icon, badge, card, priceLine, topInterests, hue } from './ui.js';
 import { priceChart, spark, shortDay, gauge } from './chart.js';
 import { AIRPORTS } from './airports.js';
 import { recall, keep } from './store.js';
@@ -16,6 +16,8 @@ const panel = (title, text, ...more) => el('div', { className: 'panel' }, el('h2
 const list = (rows) => el('div', { className: 'shelf' }, rows);
 const areaName = (id) => app.state.config.interests.find((a) => a.id === id)?.name;
 const shown = () => topInterests(app.state.config.interests);
+// An interest tucked inside another takes the outer one's color.
+const areaHue = (id) => { const a = app.state.config.interests.find((x) => x.id === id); return hue(app.state.config.interests.some((x) => x.id === a?.in) ? a.in : a?.id); };
 // Tells the helper what you tapped, so better matches come first. If it doesn't get through, nothing is lost.
 const learned = (what, d) => { if (app.state.config.learn !== false) app.api('/act', { what, title: d.title || d.name, areas: d.areas || (d.area ? [d.area] : []) }).catch(() => {}); };
 const leavesText = (r) => r.leaves || r.from.split(',')[0];
@@ -56,7 +58,7 @@ const usualOff = (x) => (x.verdict.usual && x.price < x.verdict.usual ? Math.rou
 const drop = (x) => (x.verdict.good && x.verdict.seen >= app.state.enough ? usualOff(x) : 0);
 const itemFace = (i) => {
   const best = i.offers.find((o) => !o.out);
-  return { photo: photo('item', i.id, i.pic), title: i.name, price: i.price, good: i.verdict.good, off: drop(i), sure: true, was: drop(i) ? i.verdict.usual : null, extra: drop(i) ? null : spark(i.history), note: i.price && !drop(i) ? i.verdict.text : null, meta: best ? comma(best.store, ago(best.at), caution(best.store)) : i.searched || i.paged ? 'No match found yet. Tap to adjust.' : 'Waiting for its first check', onclick: () => openItem(i.id) };
+  return { photo: photo('item', i.id, i.pic, 'tag', `thumb ${areaHue(i.area)}`), title: i.name, price: i.price, good: i.verdict.good, off: drop(i), sure: true, was: drop(i) ? i.verdict.usual : null, extra: drop(i) ? null : spark(i.history), note: i.price && !drop(i) ? i.verdict.text : null, meta: best ? comma(best.store, ago(best.at), caution(best.store)) : i.searched || i.paged ? 'No match found yet. Tap to adjust.' : 'Waiting for its first check', onclick: () => openItem(i.id) };
 };
 const routeName = (r) => `${leavesText(r)} to ${r.name || AIRPORTS[r.to] || r.to}`;
 // A flight you follow borrows the picture of the same place from the cheap trips, if there is one.
@@ -73,11 +75,18 @@ function placeTile({ kind, id, pic, name, code, price, off, good, note, meta, on
 const tripTile = (t) => placeTile({ kind: 'trip', id: tripKey(t), pic: t.pic, name: comma(t.name, t.country === 'United States' ? '' : t.country), code: t.code, price: t.price, off: drop(t), good: t.verdict.good, note: t.verdict.why === 'target' ? t.verdict.text : null, meta: comma(datesText(t.out, t.back), stopsText(t.stops).toLowerCase()), onclick: () => openTrip(t) });
 const cut = (d) => (d.was > d.price ? Math.round((1 - d.price / d.was) * 100) : 0);
 const proofText = (d) => (d.proof === 'seen' ? `Haggle saw it at ${dollars(d.was)}` : d.proof === 'post' ? (d.low ? `${d.source} found it ${dollars(Math.round((d.was - d.price) * 100) / 100)} cheaper than elsewhere` : `${d.source} says it was ${dollars(d.was)}`) : d.was ? `The store says it was ${dollars(d.was)}` : d.badge || null);
-const dealFace = (d) => ({ photo: photo('deal', d.id, d.pic), title: d.title, price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen', good: d.proof === 'seen', note: d.terms || (d.plain ? 'No brand Haggle recognizes' : d.like ? `Like the ${d.why.join(' and ')} deals you open` : d.badge) || null, meta: comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at), caution(d.seller || d.source)), onclick: () => openDeal(d) });
+const dealFace = (d) => ({ photo: photo('deal', d.id, d.pic, 'tag', `thumb ${areaHue(d.areas[0])}`), title: d.title, price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen', good: d.proof === 'seen', note: d.terms || (d.plain ? 'No brand Haggle recognizes' : d.like ? `Like the ${d.why.join(' and ')} deals you open` : d.badge) || null, meta: comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at), caution(d.seller || d.source)), onclick: () => openDeal(d) });
+
+// With no photo, the tile says who made it.
+const named = (box, d) => { if (!d.pic) { box.replaceChildren(el('b', { ariaHidden: 'true' }, d.brand || d.seller || d.source || '')); } return box; };
+// The day's best deal, edge to edge in its interest's color.
+const poster = (d) => el('button', { type: 'button', className: `poster ${areaHue(d.areas[0])}` + (d.proof === 'seen' ? ' good' : ''), onclick: () => openDeal(d) },
+  el('span', { className: 'off' }, el('b', `${cut(d)}%`), el('span', d.low ? 'less than elsewhere' : 'off, the biggest discount right now')), photo('deal', d.id, true, 'tag', 'scene'),
+  el('span', { className: 'words' }, el('strong', d.title), priceLine({ price: d.price, was: d.low ? null : d.was }), el('small', comma(d.seller && d.seller !== d.source ? `${d.seller} on ${d.source}` : d.source, ago(d.at), caution(d.seller || d.source)))));
 
 // One product in the grid: a big photo with the discount on it, then the price, the name and who sells it.
 const product = (d) => el('button', { type: 'button', className: 'product' + (d.proof === 'seen' ? ' good' : ''), onclick: () => openDeal(d) },
-  photo('deal', d.id, d.pic, 'tag', 'shot'), badge(cut(d), d.proof === 'seen', d.low),
+  named(photo('deal', d.id, d.pic, 'tag', `shot ${areaHue(d.areas[0])}`), d), badge(cut(d), d.proof === 'seen', d.low),
   el('span', { className: 'words' }, priceLine({ price: d.price, was: d.low ? null : d.was }), el('strong', d.title), d.terms ? el('small', { className: 'note-line' }, d.terms) : null, cautionLine(d.seller || d.source), el('small', d.seller || d.source)));
 
 // ---- Deals ----
@@ -96,7 +105,7 @@ function goodNow(s) {
   const good = s.items.filter((i) => i.verdict.good);
   if (!good.length) return null;
   const b = btn('', () => (good.length === 1 ? openItem(good[0].id) : app.go('items')), 'tip');
-  b.append(photo('item', good[0].id, good[0].pic), el('span', {}, el('strong', good.length === 1 ? good[0].name : `${good.length} things you track`), el('small', good.length === 1 ? `Good price now, ${dollars(good[0].price)}` : 'At a good price now')), icon('next'));
+  b.append(photo('item', good[0].id, good[0].pic, 'tag', `thumb ${areaHue(good[0].area)}`), el('span', {}, el('strong', good.length === 1 ? good[0].name : `${good.length} things you track`), el('small', good.length === 1 ? `Good price now, ${dollars(good[0].price)}` : 'At a good price now')), icon('next'));
   return b;
 }
 // ---- Choosing which deals to show ----
@@ -131,7 +140,7 @@ export function flip({ areas, but }, id, all) {
 const toggleArea = (id) => change(flip(view, id, shown().map((a) => a.id)));
 // Choosing a filter further down the list brings you back to its first result.
 const backUp = () => { const r = document.querySelector('#results'); const top = r ? r.getBoundingClientRect().top + scrollY - 130 : 0; if (r && scrollY > top) scrollTo(0, Math.max(0, top)); };
-const chip = (name, n, on, act) => { const b = btn('', act); b.append(name, n ? el('small', String(n)) : ''); b.setAttribute('aria-pressed', String(on)); return b; };
+const chip = (name, n, on, act, color = '') => { const b = btn('', act, color); b.append(name, n ? el('small', String(n)) : ''); b.setAttribute('aria-pressed', String(on)); return b; };
 
 function openFilter() {
   const s = app.state;
@@ -143,7 +152,7 @@ function openFilter() {
     every.textContent = view.but && !view.areas.length ? 'Deselect all' : 'Select all';
     // Always one line, so nothing moves under your finger.
     hint.textContent = view.but ? 'Tap any you don’t want to see.' : view.areas.length ? 'Only the ones you picked show.' : 'With none picked, every interest shows.';
-    areas.replaceChildren(...shown().map((a) => chip(a.name, s.deals.filter((d) => passes(d, a.id)).length, picked(a.id), () => { toggleArea(a.id); update(); })));
+    areas.replaceChildren(...shown().map((a) => chip(a.name, s.deals.filter((d) => passes(d, a.id)).length, picked(a.id), () => { toggleArea(a.id); update(); }, hue(a.id))));
     const n = s.deals.filter((d) => passes(d)).length;
     show.textContent = n ? `Show ${n} ${view.show === 'sales' ? (n === 1 ? 'sale' : 'sales') : n === 1 ? 'deal' : 'deals'}` : 'Nothing matches yet';
   };
@@ -176,9 +185,8 @@ export function drawDeals() {
   if (box) box.addEventListener('input', () => { view.find = box.value; const w = wordsIn(box.value); results.replaceChildren(...resultList(chosen(s, w), w, s).flat(3).filter(Boolean)); });
   const n = filterCount();
   const filter = btn('', openFilter, 'filter', n ? `Filter, ${n} on` : 'Filter'); filter.append(icon('filter'), n ? el('i', String(n)) : 'Filter');
-  const sort = pickOne(SORTS, view.sort); sort.className = 'sort'; sort.setAttribute('aria-label', 'Sort by'); sort.onchange = () => { change({ sort: sort.value }); app.redraw(); };
   const counts = shown().map((a) => [a, s.deals.filter((d) => passes(d, a.id)).length]).filter(([a, c]) => c || view.areas.includes(a.id));
-  const row = el('div', { className: 'chips bar', role: 'group', ariaLabel: 'Show deals for' }, filter, chip('All', 0, !view.areas.length, () => { change({ areas: [], but: false }); app.redraw(); backUp(); }), counts.map(([a, c]) => chip(a.name, c, picked(a.id), () => { toggleArea(a.id); app.redraw(); backUp(); })));
+  const row = el('div', { className: 'chips bar', role: 'group', ariaLabel: 'Show deals for' }, filter, chip('All', 0, !view.areas.length, () => { change({ areas: [], but: false }); app.redraw(); backUp(); }), counts.map(([a, c]) => chip(a.name, c, picked(a.id), () => { toggleArea(a.id); app.redraw(); backUp(); }, hue(a.id))));
   // Tapping one redraws the row, so it's put back where you'd scrolled it.
   row.onscroll = () => { view.chipsAt = row.scrollLeft; };
   const chipsAt = view.chipsAt || 0;
@@ -188,10 +196,14 @@ export function drawDeals() {
     box,
     words.length ? null : top,
     app.looking ? panel('Setting up for the first time', app.looking.of ? `Searching stores for each of your interests, ${app.looking.of - s.toStart} of ${app.looking.of} done. You can leave this open for a minute or two.` : 'Reading the latest deals…', app.looking.of ? el('p', { className: 'small' }, 'This happens once. After this, updates run on a schedule, and opening the app never uses a search.') : null) : null,
-    words.length ? heading('Search results') : [el('div', { className: 'section' }, el('h2', view.show === 'sales' ? 'Store-wide sales' : 'Found for you'), sort), row],
+    words.length ? heading('Search results') : row,
     rates.length ? ratesPart(rates) : null,
     results,
   ];
+}
+function sortBar(n) {
+  const sort = pickOne(SORTS, view.sort); sort.className = 'sort'; sort.setAttribute('aria-label', 'Sort by'); sort.onchange = () => { change({ sort: sort.value }); app.redraw(); };
+  return el('div', { className: 'section' }, el('h2', view.show === 'sales' ? 'Store-wide sales' : `${n} ${n === 1 ? 'deal' : 'deals'}`), sort);
 }
 function resultList(deals, words, s) {
   if (!deals.length && words.length) return [panel('No deals match that', 'Haggle can look for it in stores and watch its price instead.', trackBtn(() => view.find, 'Find it and track it'))];
@@ -204,7 +216,7 @@ function resultList(deals, words, s) {
   const flat = ranked ? rest.filter((d) => !size(d)) : [];
   // Products get the photo grid. Sales have long names and nothing to compare, so they stay a list.
   const grid = (rows) => (rows.length ? el('div', { className: 'grid' }, rows.map(product)) : null);
-  return [lead ? card({ ...dealFace(lead), photo: photo('deal', lead.id, true, 'tag', 'scene'), big: 'Biggest discount right now' }) : null,
+  return [lead ? poster(lead) : null, words.length ? null : sortBar(deals.length),
     view.show === 'sales' && !words.length ? list(rest.map((d) => card(dealFace(d)))) : grid(off),
     flat.length ? [heading('No discount given', 'Good brands, price only'), grid(flat)] : null,
     deals.length > view.shown ? btn(`Show ${Math.min(40, deals.length - view.shown)} more`, () => { view.shown += 40; app.redraw(); }, 'quiet wide') : null];
