@@ -530,6 +530,18 @@ test('Amazon links are understood without reading the page', async () => {
   });
 });
 
+test('an interest set to include pre-owned keeps used listings in its searches', async () => {
+  const env = makeEnv();
+  await online([['google_shopping', shop(['Pre-Owned Rolex Datejust Mens Watch', 6000, 'Chrono24', { second_hand_condition: 'used', extracted_old_price: 9000 }])]], async () => {
+    for (const [used, found] of [[false, 0], [true, 1]]) {
+      env.map.clear();
+      await call(env, '/config', { body: { interests: [{ id: 'lux', name: 'Luxury', words: ['rolex'], finds: ['rolex datejust'], used }] } });
+      await env.shelf.checkArea('lux');
+      assert.equal((await call(env, '/state')).data.deals.length, found, `used: ${used}`);
+    }
+  });
+});
+
 test('Chrono24 and Jomashop set prices for a watch, but used listings still don’t', async () => {
   const env = makeEnv();
   await online([['google_shopping', shop(['Seiko 5 Sports SRPD55 Automatic Watch', 275, 'Macy\'s'], ['Seiko 5 Sports SRPD55 Automatic Watch', 228, 'Jomashop'], ['Seiko 5 Sports SRPD55 Automatic Watch', 235, 'Chrono24.com - Dealer'], ['Seiko 5 Sports SRPD55 Automatic Watch', 190, 'Chrono24', { second_hand_condition: 'used' }])]], async () => {

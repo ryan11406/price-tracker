@@ -30,7 +30,7 @@ const BORROWED = /\b(?:for(?!\s*\$)|fits?|fitting|compatible|replacement|replace
 const ADDON = /\b(?:case|cover|band|strap|charger|cable|cord|adapter|mount|holder|protector|skin|stand|battery|batteries|(?<!\d[ -]?)bits?|blades?|filters?|mats?|dock|sleeve|grips?|hub|remote|holster|brace|magazine|propellers?|tray|liners?|wrap)\b/i;
 // Names of the thing an add-on is for, more often than of who made it: "iPhone 17 case", "Tesla Model 3 mats".
 const HOST = new Set(['Apple Watch', 'Apple iPhone', 'Apple iPad', 'Apple AirPods', 'Apple MacBook', 'AirPods', 'iPhone', 'iPad', 'MacBook', 'Tesla', 'Kindle', 'Nintendo', 'PlayStation', 'Xbox', 'Steam Deck', 'Meta Quest', 'GeForce', 'Radeon', 'Ryzen']);
-const LEAD = new Set(['new', 'the', 'mens', 'men', 'womens', 'pair', 'of', '2', 'pack', 'refurbished', 'genuine', 'official', 'authentic', 'apples']);
+const LEAD = new Set(['new', 'the', 'mens', 'men', 'womens', 'pair', 'of', '2', 'pack', 'refurbished', 'pre', 'owned', 'preowned', 'used', 'certified', 'genuine', 'official', 'authentic', 'apples']);
 
 // The brand that made it, or null. extra is brands you added yourself.
 // Store listings open with the maker's name. A brand further in is usually a part or a comparison,

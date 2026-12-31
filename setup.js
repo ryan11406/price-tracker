@@ -21,7 +21,7 @@ export async function openSetup(box, code) {
   } catch { throw new Error('That setup code didn’t work. Check it and try again.'); }
 }
 
-const print = (a) => JSON.stringify([a.name, a.level || 0, a.words, a.skip || [], a.finds, a.extra || null]);
+const print = (a) => JSON.stringify([a.name, a.level || 0, a.words, a.skip || [], a.finds, a.extra || null, ...(a.used ? [true] : [])]);
 // versions holds every list of interests so far, newest last. An interest that still matches an older version hasn't been
 // touched by you, so it's updated. One you edited is left alone, and one you removed doesn't come back.
 export function mergeSetup(config, { versions, flights }, seen = 0) {

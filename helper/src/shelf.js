@@ -47,7 +47,7 @@ export function cleanConfig(c = {}, was = START) {
   try { new Intl.DateTimeFormat('en', { timeZone: zone }); } catch { zone = START.zone; }
   const lengths = [f.lengths].flat().filter((l) => l in LENGTHS);
   return {
-    interests: (Array.isArray(c.interests) ? c.interests : was.interests).slice(0, LIMITS.interests).map((a) => ({ id: text(a.id, 40).replace(/[^\w-]/g, '') || crypto.randomUUID().slice(0, 8), name: text(a.name, 30), words: words(a.words, 40), skip: words(a.skip || [], 20), finds: words(a.finds, 8), level: [-1, 0, 1].includes(Number(a.level)) ? Number(a.level) : 0, extra: a.extra in EXTRA_FEEDS ? a.extra : null })).filter((a) => a.name),
+    interests: (Array.isArray(c.interests) ? c.interests : was.interests).slice(0, LIMITS.interests).map((a) => ({ id: text(a.id, 40).replace(/[^\w-]/g, '') || crypto.randomUUID().slice(0, 8), name: text(a.name, 30), words: words(a.words, 40), skip: words(a.skip || [], 20), finds: words(a.finds, 8), level: [-1, 0, 1].includes(Number(a.level)) ? Number(a.level) : 0, extra: a.extra in EXTRA_FEEDS ? a.extra : null, used: !!a.used })).filter((a) => a.name),
     flights: { from: airports(f.from), lengths: lengths.length ? lengths : ['week'], vibe: f.vibe in VIBES ? f.vibe : 'any', nonstop: !!f.nonstop, underHome: price(f.underHome), underAbroad: price(f.underAbroad) },
     alerts: Object.fromEntries(Object.entries({ ...was.alerts, ...(c.alerts || {}) }).filter(([k]) => k in START.alerts).map(([k, v]) => [k, !!v])),
     learn: c.learn === undefined ? was.learn !== false : !!c.learn,
@@ -433,7 +433,7 @@ export class Shelf {
     const q = area.finds.includes(again) ? again : area.finds[guide.turn % area.finds.length];
     // Amazon takes every other turn, and each phrase gets both in time. One Amazon has nothing for is left to the stores.
     const n = area.finds.length;
-    const side = !again && !guide.bare?.includes(q) && (guide.turn + (n % 2 ? 0 : Math.floor(guide.turn / n))) % 2 ? 'amazon' : 'stores';
+    const side = !again && !area.used && !guide.bare?.includes(q) && (guide.turn + (n % 2 ? 0 : Math.floor(guide.turn / n))) % 2 ? 'amazon' : 'stores';
     guide.turn += q === again ? 0 : 1;
     guide.at = Date.now();
     await this.s.put(`area:${id}`, guide);
@@ -443,7 +443,7 @@ export class Shelf {
       await this.s.put(`area:${id}`, { ...guide, at: again ? guide.at : 0, turn: guide.turn - (again ? 0 : 1) });
       throw e;
     }
-    const rows = found.filter((r) => !r.used && !isUsed(r.title) && worthy(r, c) && compare(q, r.title) && !skipped(r.title, area));
+    const rows = found.filter((r) => (area.used || (!r.used && !isUsed(r.title))) && worthy(r, c) && compare(q, r.title, { used: !!area.used }) && !skipped(r.title, area));
     if (side === 'amazon' && !rows.length) guide.bare = [...new Set([q, ...(guide.bare || [])])].slice(0, 12);
     const seen = (await this.s.get(`seen:${id}`)) || {};
     const now = Date.now();

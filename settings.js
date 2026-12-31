@@ -63,7 +63,7 @@ export function drawSettings(app, focus) {
       el('div', { className: 'row' }, btn('Save a backup file', (e) => run(e.target, () => backup(app)), 'quiet'), el('label', { className: 'button quiet' }, 'Restore from file', file))),
     group('privacy', 'Privacy', '', el('p', 'Your list, targets and price history are kept in your own helper on Cloudflare, and a copy stays on this phone. Item names, airports and dates go to SerpApi, which runs the Google searches. Stores you link see the helper reading their page. Deal posts come from DealNews, 9to5Toys, The Flight Deal and any extra site you pick, and are matched inside your helper. Brand stores see the helper reading their product list. Pictures are fetched by your helper, so stores and deal sites don’t see you looking. What it learns from your taps stays there too.'),
       btn('Delete everything in the helper', (e) => { if (confirm('Delete every tracked item, flight and price history? This can’t be undone.')) run(e.target, async () => { await app.api('/data', null, 'DELETE'); await app.refresh(); toast('Everything was deleted'); }); }, 'danger wide')),
-    el('p', { className: 'small' }, 'Version 14'),
+    el('p', { className: 'small' }, 'Version 15'),
   ];
 }
 const often = (d) => (d < 1.5 ? 'about every day' : d < 6.5 ? `about every ${Math.round(d)} days` : d < 10 ? 'about once a week' : `about every ${Math.round(d / 7)} weeks`).replace('every 1 weeks', 'once a week');
@@ -122,15 +122,16 @@ function editInterest(app, a, save) {
   const words = el('textarea', { value: (a?.words || []).join(', '), placeholder: 'tent, sleeping bag, camp stove' });
   const skip = textBox((a?.skip || []).join(', '), { placeholder: 'women’s, kids' });
   const finds = el('textarea', { value: (a?.finds || []).join('\n'), placeholder: '2 person tent\nsleeping bag 20 degree' });
+  const used = tick('Include pre-owned', !!a?.used, 'For store searches. Good for watches.');
   const done = btn('Save interest', () => run(done, async () => {
     if (!name.value.trim()) throw new Error('Give the interest a name.');
-    const next = { id: a?.id || '', name: name.value, words: splitWords(words.value), skip: splitWords(skip.value), finds: finds.value.split('\n').map((w) => w.trim()).filter(Boolean), level: Number(level.value), extra: extra.value || null };
+    const next = { id: a?.id || '', name: name.value, words: splitWords(words.value), skip: splitWords(skip.value), finds: finds.value.split('\n').map((w) => w.trim()).filter(Boolean), level: Number(level.value), extra: extra.value || null, used: used.input.checked };
     if (!next.words.length) next.words = [next.name];
     await save({ interests: a ? all.map((x) => (x.id === a.id ? next : x)) : [...all, next] });
     closeSheet();
     toast('Saved');
   }));
-  sheet(a ? `Edit ${a.name}` : 'Add an interest', field('Name', name), el('div', { className: 'field' }, el('span', 'How much do you want to see?'), level), field('Words to match in deal posts', words, 'Separate with commas. Brands work well.'), field('Leave out anything with', skip), field('Store searches', finds, 'One per line. They take turns.'), field('Extra deal site', extra, 'Everything it posts goes under this interest.'),
+  sheet(a ? `Edit ${a.name}` : 'Add an interest', field('Name', name), el('div', { className: 'field' }, el('span', 'How much do you want to see?'), level), field('Words to match in deal posts', words, 'Separate with commas. Brands work well.'), field('Leave out anything with', skip), field('Store searches', finds, 'One per line. They take turns.'), field('Extra deal site', extra, 'Everything it posts goes under this interest.'), used,
     a ? btn('Remove this interest', (e) => run(e.target, async () => { await save({ interests: all.filter((x) => x.id !== a.id) }); closeSheet(); }), 'danger wide') : null, actions(done));
 }
 
