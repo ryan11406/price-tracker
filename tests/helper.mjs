@@ -593,6 +593,15 @@ test('a brand you never want is gone from every interest, search and list, and n
   });
 });
 
+test('a search for one brand doesn’t let another brand in by its type', async () => {
+  const env = makeEnv();
+  await online([['google_shopping', shop(['Benchmade Bugout Knife', 120, 'BladeHQ', { extracted_old_price: 180 }], ['Smith & Wesson Border Guard Folding Knife', 18, 'BladeHQ', { extracted_old_price: 38 }], ['Smith & Wesson Assisted Knife', 18, 'BladeHQ', { extracted_old_price: 38 }])]], async () => {
+    await call(env, '/config', { body: { interests: [{ id: 'knives', name: 'Knives', words: ['benchmade'], finds: ['benchmade folding knife'], kinds: [{ name: 'Folding', words: ['benchmade'] }] }] } });
+    await env.shelf.checkArea('knives');
+    assert.deepEqual((await call(env, '/state')).data.deals.filter((d) => d.areas.length).map((d) => d.title), ['Benchmade Bugout Knife']);
+  });
+});
+
 test('an interest with types only takes deals that are one of them, and says which', async () => {
   const env = makeEnv();
   const knives = { id: 'edc', name: 'EDC', words: ['flashlight', 'olight', 'leatherman'], finds: ['olight flashlight'], kinds: [{ name: 'Lights', words: ['flashlight'] }, { name: 'Tools', words: ['multitool'] }] };

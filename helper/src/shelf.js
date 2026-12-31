@@ -72,6 +72,8 @@ const inBudget = (ids, cost, interests) => ids.filter((id) => !(cost > interests
 const outer = (id, interests) => { const into = interests.find((a) => a.id === id)?.in; return interests.some((a) => a.id === into) ? into : id; };
 // Settles which interests a deal is in, and which type it is in each. An interest with types only takes deals that are one
 // of them. hint is what was searched for, used when the title itself doesn't say. own is a store you added by hand.
+// A search for one brand says nothing about another brand it brings back, so there the title has to say.
+const otherMaker = (hint, title) => { const [a, b] = [hint, title].map((t) => brandOf(t, { listing: true })?.toLowerCase().split(' ')[0]); return !!a && !!b && a !== b; };
 function place({ hint, own, ...d }, interests) {
   const of = (id) => interests.find((a) => a.id === id);
   const ids = inBudget(d.areas, d.price, interests).filter((id) => !skipped(d.title, of(id)));
@@ -79,7 +81,7 @@ function place({ hint, own, ...d }, interests) {
   const kinds = new Set();
   const kept = ids.filter((id) => {
     if (d.sale || !of(id).kinds?.length) return true;
-    const kind = kindOf(d.title, of(id)) || kindOf(hint, of(id));
+    const kind = kindOf(d.title, of(id)) || (otherMaker(hint, d.title) ? null : kindOf(hint, of(id)));
     if (kind) kinds.add(`${outer(id, interests)}/${kind}`);
     return kind || own;
   });
