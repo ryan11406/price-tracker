@@ -542,6 +542,18 @@ test('an interest set to include pre-owned keeps used listings in its searches',
   });
 });
 
+test('an interest with a budget leaves out anything over it', async () => {
+  const env = makeEnv();
+  await online([['google_shopping', shop(['Seiko Automatic Watch A', 200, 'Macy\'s', { extracted_old_price: 400 }], ['Seiko Automatic Watch B', 900, 'Macy\'s', { extracted_old_price: 1800 }])]], async () => {
+    for (const [max, found] of [[null, [200, 900]], [500, [200]]]) {
+      env.map.clear();
+      await call(env, '/config', { body: { interests: [{ id: 'watches', name: 'Watches', words: ['watch'], finds: ['seiko automatic watch'], max }] } });
+      await env.shelf.checkArea('watches');
+      assert.deepEqual((await call(env, '/state')).data.deals.map((d) => d.price).sort((a, b) => a - b), found);
+    }
+  });
+});
+
 test('Chrono24 and Jomashop set prices for a watch, but used listings still don’t', async () => {
   const env = makeEnv();
   await online([['google_shopping', shop(['Seiko 5 Sports SRPD55 Automatic Watch', 275, 'Macy\'s'], ['Seiko 5 Sports SRPD55 Automatic Watch', 228, 'Jomashop'], ['Seiko 5 Sports SRPD55 Automatic Watch', 235, 'Chrono24.com - Dealer'], ['Seiko 5 Sports SRPD55 Automatic Watch', 190, 'Chrono24', { second_hand_condition: 'used' }])]], async () => {
