@@ -862,7 +862,7 @@ export class Shelf {
     const strong = Object.entries(taste.words).map(([w, v]) => [w, faded(v, now)]).sort((a, b) => b[1] - a[1]);
     for (const l of Object.keys(LENGTHS)) { const t = await this.s.get(`trips:${l}`); if (t && c.flights.lengths.includes(l)) trips[l] = { ...t, rows: t.rows.map(({ image, ...r }) => ({ ...r, pic: !!image })) }; }
     return {
-      now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals.flatMap((d) => { const areas = inBudget(d.areas, d.price, c.interests); return d.areas.length && !areas.length ? [] : [{ ...d, areas: [...new Set(areas.map((id) => outer(id, c.interests)))] }]; }), taste, c, now).slice(0, 320),
+      now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals.flatMap((d) => { const areas = inBudget(d.areas, d.price, c.interests).filter((id) => !skipped(d.title, c.interests.find((a) => a.id === id))); return d.areas.length && !areas.length ? [] : [{ ...d, areas: [...new Set(areas.map((id) => outer(id, c.interests)))] }]; }), taste, c, now).slice(0, 320),
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
       fares: posts.filter((p) => p.from === 'fd' && !hidden.has(p.id)).map(({ from, seller: _s, topics: _p, sure: _q, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
       alerts: (await this.s.get('alerts')) || [], budget, stores, every: known([...(await this.pace())].map(([id, d]) => [id, Math.round(d * 10) / 10])), feeds: (await this.s.get('feedsV')) === 4 ? Object.values((await this.s.get('feeds')) || {}) : [],
