@@ -47,7 +47,7 @@ export function cleanConfig(c = {}, was = START) {
   try { new Intl.DateTimeFormat('en', { timeZone: zone }); } catch { zone = START.zone; }
   const lengths = [f.lengths].flat().filter((l) => l in LENGTHS);
   return {
-    interests: (Array.isArray(c.interests) ? c.interests : was.interests).slice(0, LIMITS.interests).map((a) => ({ id: text(a.id, 40).replace(/[^\w-]/g, '') || crypto.randomUUID().slice(0, 8), name: text(a.name, 30), words: words(a.words, 40), skip: words(a.skip || [], 20), finds: words(a.finds, 8), level: [-1, 0, 1].includes(Number(a.level)) ? Number(a.level) : 0, extra: a.extra in EXTRA_FEEDS ? a.extra : null, used: !!a.used, max: price(a.max) })).filter((a) => a.name),
+    interests: (Array.isArray(c.interests) ? c.interests : was.interests).slice(0, LIMITS.interests).map((a) => ({ id: text(a.id, 40).replace(/[^\w-]/g, '') || crypto.randomUUID().slice(0, 8), name: text(a.name, 30), words: words(a.words, 40), skip: words(a.skip || [], 20), finds: words(a.finds, 8), level: [-1, 0, 1].includes(Number(a.level)) ? Number(a.level) : 0, extra: a.extra in EXTRA_FEEDS ? a.extra : null, used: !!a.used, max: price(a.max), in: text(a.in, 40).replace(/[^\w-]/g, '') || null })).filter((a) => a.name),
     flights: { from: airports(f.from), lengths: lengths.length ? lengths : ['week'], vibe: f.vibe in VIBES ? f.vibe : 'any', nonstop: !!f.nonstop, underHome: price(f.underHome), underAbroad: price(f.underAbroad) },
     alerts: Object.fromEntries(Object.entries({ ...was.alerts, ...(c.alerts || {}) }).filter(([k]) => k in START.alerts).map(([k, v]) => [k, !!v])),
     learn: c.learn === undefined ? was.learn !== false : !!c.learn,
@@ -68,6 +68,8 @@ const counts = (store, c) => c.stores?.strict === false || trust(store, c.stores
 // Worth recommending: a store that counts, and a brand with a name to protect.
 // An interest with a budget leaves out anything that costs more. A post with no price stays.
 const inBudget = (ids, cost, interests) => ids.filter((id) => !(cost > interests.find((a) => a.id === id)?.max && interests.find((a) => a.id === id).max));
+// One interest can sit inside another. It keeps its own searches and budget, and shows under the outer one.
+const outer = (id, interests) => { const into = interests.find((a) => a.id === id)?.in; return interests.some((a) => a.id === into) ? into : id; };
 const worthy = (r, c) => counts(r.store, c) && goodBrand(r.title, c.brands, true).ok;
 const itemImage = (i) => i?.offers?.find((o) => o.image)?.image || null;
 const TRIP_DAYS = 3;
@@ -850,7 +852,7 @@ export class Shelf {
       const guide = await this.s.get(`area:${a.id}`);
       if (!guide) continue;
       for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && worthy(f, c)) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, sale: false, terms: null, source: f.store, find: f.find, seller: f.store, pick: false, areas: [a.id] });
-      for (const f of a.finds) if (guide.rates[f]?.length) rates.push({ area: a.id, name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => worthy(r, c) && !(a.max && r.price > a.max)) });
+      for (const f of a.finds) if (guide.rates[f]?.length) rates.push({ area: outer(a.id, c.interests), name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => worthy(r, c) && !(a.max && r.price > a.max)) });
     }
     const city = fareFeed(c.flights.from);
     const trips = {};
@@ -860,7 +862,7 @@ export class Shelf {
     const strong = Object.entries(taste.words).map(([w, v]) => [w, faded(v, now)]).sort((a, b) => b[1] - a[1]);
     for (const l of Object.keys(LENGTHS)) { const t = await this.s.get(`trips:${l}`); if (t && c.flights.lengths.includes(l)) trips[l] = { ...t, rows: t.rows.map(({ image, ...r }) => ({ ...r, pic: !!image })) }; }
     return {
-      now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals.flatMap((d) => { const areas = inBudget(d.areas, d.price, c.interests); return d.areas.length && !areas.length ? [] : [{ ...d, areas }]; }), taste, c, now).slice(0, 320),
+      now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals.flatMap((d) => { const areas = inBudget(d.areas, d.price, c.interests); return d.areas.length && !areas.length ? [] : [{ ...d, areas: [...new Set(areas.map((id) => outer(id, c.interests)))] }]; }), taste, c, now).slice(0, 320),
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
       fares: posts.filter((p) => p.from === 'fd' && !hidden.has(p.id)).map(({ from, seller: _s, topics: _p, sure: _q, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
       alerts: (await this.s.get('alerts')) || [], budget, stores, every: known([...(await this.pace())].map(([id, d]) => [id, Math.round(d * 10) / 10])), feeds: (await this.s.get('feedsV')) === 4 ? Object.values((await this.s.get('feeds')) || {}) : [],

@@ -12,6 +12,8 @@ export const btn = (text, onclick, className = '', label) => {
   if (label) b.setAttribute('aria-label', label);
   return b;
 };
+// Interests that aren’t tucked inside another one.
+export const topInterests = (all) => all.filter((a) => !all.some((p) => p.id === a.in));
 export const field = (label, control, hint) => el('label', { className: 'field' }, el('span', label), control, hint ? el('small', hint) : null);
 export const textBox = (value = '', props = {}) => el('input', { type: 'text', value: value ?? '', autocomplete: 'off', ...props });
 export const moneyBox = (value) => textBox(value, { inputMode: 'decimal', placeholder: 'None' });

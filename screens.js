@@ -1,5 +1,5 @@
 // Deals, Items and Flights, and the sheets that open from them.
-import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, priceText, dollars, ago, openLink, sheet, closeSheet, actions, run, toast, icon, badge, card, priceLine } from './ui.js';
+import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, priceText, dollars, ago, openLink, sheet, closeSheet, actions, run, toast, icon, badge, card, priceLine, topInterests } from './ui.js';
 import { priceChart, spark, shortDay, gauge } from './chart.js';
 import { AIRPORTS } from './airports.js';
 import { recall, keep } from './store.js';
@@ -15,6 +15,7 @@ const heading = (text, small) => el('div', { className: 'section' }, el('h2', te
 const panel = (title, text, ...more) => el('div', { className: 'panel' }, el('h2', title), text ? el('p', text) : null, ...more);
 const list = (rows) => el('div', { className: 'shelf' }, rows);
 const areaName = (id) => app.state.config.interests.find((a) => a.id === id)?.name;
+const shown = () => topInterests(app.state.config.interests);
 // Tells the helper what you tapped, so better matches come first. If it doesn't get through, nothing is lost.
 const learned = (what, d) => { if (app.state.config.learn !== false) app.api('/act', { what, title: d.title || d.name, areas: d.areas || (d.area ? [d.area] : []) }).catch(() => {}); };
 const leavesText = (r) => r.leaves || r.from.split(',')[0];
@@ -127,7 +128,7 @@ export function flip({ areas, but }, id, all) {
   const next = areas.includes(id) ? areas.filter((x) => x !== id) : [...areas, id];
   return all.every((x) => next.includes(x)) ? { areas: [], but: !but } : { areas: next, but };
 }
-const toggleArea = (id) => change(flip(view, id, app.state.config.interests.map((a) => a.id)));
+const toggleArea = (id) => change(flip(view, id, shown().map((a) => a.id)));
 // Choosing a filter further down the list brings you back to its first result.
 const backUp = () => { const r = document.querySelector('#results'); const top = r ? r.getBoundingClientRect().top + scrollY - 130 : 0; if (r && scrollY > top) scrollTo(0, Math.max(0, top)); };
 const chip = (name, n, on, act) => { const b = btn('', act); b.append(name, n ? el('small', String(n)) : ''); b.setAttribute('aria-pressed', String(on)); return b; };
@@ -142,7 +143,7 @@ function openFilter() {
     every.textContent = view.but && !view.areas.length ? 'Deselect all' : 'Select all';
     // Always one line, so nothing moves under your finger.
     hint.textContent = view.but ? 'Tap any you don’t want to see.' : view.areas.length ? 'Only the ones you picked show.' : 'With none picked, every interest shows.';
-    areas.replaceChildren(...s.config.interests.map((a) => chip(a.name, s.deals.filter((d) => passes(d, a.id)).length, picked(a.id), () => { toggleArea(a.id); update(); })));
+    areas.replaceChildren(...shown().map((a) => chip(a.name, s.deals.filter((d) => passes(d, a.id)).length, picked(a.id), () => { toggleArea(a.id); update(); })));
     const n = s.deals.filter((d) => passes(d)).length;
     show.textContent = n ? `Show ${n} ${view.show === 'sales' ? (n === 1 ? 'sale' : 'sales') : n === 1 ? 'deal' : 'deals'}` : 'Nothing matches yet';
   };
@@ -164,7 +165,7 @@ export function drawDeals() {
   // An interest you've since removed can't stay in the filter.
   view.areas = view.areas.filter((id) => areaName(id));
   const words = wordsIn(view.find);
-  const one = s.config.interests.filter((a) => picked(a.id));
+  const one = shown().filter((a) => picked(a.id));
   const rates = words.length || one.length !== 1 ? [] : s.rates.filter((r) => r.area === one[0].id);
   const bell = btn('', openAlerts, 'round tool', fresh ? `Alerts, ${fresh} new` : 'Alerts'); bell.append(icon('bell'), fresh ? el('i', String(fresh)) : '');
   const finder = btn('', () => { view.find = view.find === null ? '' : null; app.redraw(); document.querySelector('#find')?.focus(); }, 'round tool', view.find === null ? 'Search deals' : 'Close search'); finder.append(icon(view.find === null ? 'search' : 'close'));
@@ -176,7 +177,7 @@ export function drawDeals() {
   const n = filterCount();
   const filter = btn('', openFilter, 'filter', n ? `Filter, ${n} on` : 'Filter'); filter.append(icon('filter'), n ? el('i', String(n)) : 'Filter');
   const sort = pickOne(SORTS, view.sort); sort.className = 'sort'; sort.setAttribute('aria-label', 'Sort by'); sort.onchange = () => { change({ sort: sort.value }); app.redraw(); };
-  const counts = s.config.interests.map((a) => [a, s.deals.filter((d) => passes(d, a.id)).length]).filter(([a, c]) => c || view.areas.includes(a.id));
+  const counts = shown().map((a) => [a, s.deals.filter((d) => passes(d, a.id)).length]).filter(([a, c]) => c || view.areas.includes(a.id));
   const row = el('div', { className: 'chips bar', role: 'group', ariaLabel: 'Show deals for' }, filter, chip('All', 0, !view.areas.length, () => { change({ areas: [], but: false }); app.redraw(); backUp(); }), counts.map(([a, c]) => chip(a.name, c, picked(a.id), () => { toggleArea(a.id); app.redraw(); backUp(); })));
   // Tapping one redraws the row, so it's put back where you'd scrolled it.
   row.onscroll = () => { view.chipsAt = row.scrollLeft; };
