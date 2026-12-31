@@ -140,7 +140,9 @@ header h1 + small { display:block; margin-top:4px; }
 .chips [aria-pressed=true] { background:var(--act); color:var(--on-act); font-weight:600; }
 .chips [class^=hue][aria-pressed=true] { background:var(--ground); color:var(--deep); }
 .chips [aria-pressed=true] small { color:inherit; }
-.bar { position:sticky; z-index:3; top:env(safe-area-inset-top); padding-block:8px; margin-bottom:0; background:var(--shelf); }
+.bar { position:sticky; z-index:3; top:env(safe-area-inset-top); display:grid; gap:6px; margin-inline:-16px; padding:8px 16px; background:var(--shelf); }
+.bar .chips { margin-bottom:0; }
+.types button { background:none; box-shadow:inset 0 0 0 1px var(--line); }
 .chips .filter { padding:8px 14px; font-weight:600; } .filter .icon { width:21px; height:21px; }
 .filter i { min-width:22px; height:22px; padding:0 6px; border-radius:11px; background:var(--act); color:var(--on-act); font:700 .85rem/22px var(--text); }
 .say { margin:0 0 6px; } .say small { display:block; margin:8px 0 0; }
@@ -254,7 +256,7 @@ td { padding:6px 0; border-top:1px solid var(--line); text-align:left; } td:last
 
 /* ---- Settings, and anything that folds */
 .group { border-top:1px solid var(--line); } header + .group { border-top:0; }
-.rates { margin:14px 0 0; padding:0 18px; }
+.rates { margin:10px 0 18px; padding:0 18px; }
 :is(.group, .rates) > summary { display:flex; align-items:center; gap:10px; min-height:62px; list-style:none; cursor:pointer; }
 .rates > summary { min-height:50px; }
 :is(.group, .rates) > summary::-webkit-details-marker { display:none; }

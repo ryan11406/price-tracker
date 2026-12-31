@@ -10,6 +10,8 @@ Only trusted stores count by default: well-known retailers and brands' own store
 
 Recommendations (deals, similar options, picks) also need a well-regarded brand (`helper/src/brands.js`), judged by reputation and not by where it's made. Items you track yourself are never blocked by brand.
 
+An interest can list types, like Flashlights and Multitools. A deal has to be one of them to count, and the filter can narrow to one.
+
 A price turns green only when it's at your target or really low against prices this app (or, for flights, Google) has seen. A store's own "was" price never counts.
 
 Searches are paced to the plan's renewal date. Items, followed flights and trips come first, then interests share the rest by how much they're liked and how often their searches find something. Steady prices are checked less, and moving ones daily. Deal feeds and brand stores cost no searches, so they are read more often. Opening the app never uses a search.

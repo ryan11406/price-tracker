@@ -1,12 +1,12 @@
 // Deals, Items and Flights, and the sheets that open from them.
-import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, priceText, dollars, ago, openLink, sheet, closeSheet, actions, run, toast, icon, badge, card, priceLine, topInterests, hue } from './ui.js';
+import { el, btn, field, textBox, moneyBox, readMoney, pickOne, tick, seg, priceText, dollars, ago, openLink, sheet, closeSheet, actions, run, toast, icon, badge, card, priceLine, topInterests, hue, budgetSlider } from './ui.js';
 import { priceChart, spark, shortDay, gauge } from './chart.js';
 import { AIRPORTS } from './airports.js';
 import { recall, keep } from './store.js';
 
 let app; // { state, api(path, body, method), redraw(), sample }
 export const useApp = (a) => { app = a; };
-const view = { areas: [], but: false, max: 0, off: 0, show: 'items', other: false, sort: 'cut', find: null, length: null, where: 'all', shown: 40 };
+const view = { areas: [], but: false, kinds: [], max: 0, off: 0, show: 'items', other: false, sort: 'cut', find: null, length: null, where: 'all', shown: 40 };
 const TRIP = { weekend: 'Weekend', week: 'One week', two: 'Two weeks' };
 export const VIBE = { any: 'Anywhere', beaches: 'Beaches', outdoors: 'Outdoors', skiing: 'Skiing', history: 'History', museums: 'Museums' };
 const send = async (path, body, method) => { const next = await app.api(path, body, method); if (next?.config) { app.state = next; app.redraw(); } return next; };
@@ -18,6 +18,9 @@ const areaName = (id) => app.state.config.interests.find((a) => a.id === id)?.na
 const shown = () => topInterests(app.state.config.interests);
 // An interest tucked inside another takes the outer one's color.
 const areaHue = (id) => { const a = app.state.config.interests.find((x) => x.id === id); return hue(app.state.config.interests.some((x) => x.id === a?.in) ? a.in : a?.id); };
+// The types inside an interest, with those of any interest tucked inside it first.
+const kindsOf = (id) => { const all = app.state.config.interests; return [...new Set([...all.filter((a) => a.in === id), ...all.filter((a) => a.id === id)].flatMap((a) => (a.kinds || []).map((k) => `${id}/${k.name}`)))]; };
+const kindName = (key) => key.slice(key.indexOf('/') + 1);
 // Tells the helper what you tapped, so better matches come first. If it doesn't get through, nothing is lost.
 const learned = (what, d) => { if (app.state.config.learn !== false) app.api('/act', { what, title: d.title || d.name, areas: d.areas || (d.area ? [d.area] : []) }).catch(() => {}); };
 const leavesText = (r) => r.leaves || r.from.split(',')[0];
@@ -111,7 +114,7 @@ function goodNow(s) {
 // ---- Choosing which deals to show ----
 const SORTS = [['cut', 'Biggest discount'], ['best', 'Picked for you'], ['new', 'Newest'], ['low', 'Lowest price']];
 // With `but` on, every interest is picked except the ones in `areas`.
-const BLANK = { areas: [], but: false, max: 0, off: 0, show: 'items', other: false };
+const BLANK = { areas: [], but: false, kinds: [], max: 0, off: 0, show: 'items', other: false };
 // What you chose last time is kept on the phone.
 export async function loadView() { const v = await recall('view'); if (v) for (const k of ['sort', ...Object.keys(BLANK)]) if (k in v) view[k] = v[k]; }
 const change = (part) => { Object.assign(view, part, { shown: 40 }); keep('view', Object.fromEntries(['sort', ...Object.keys(BLANK)].map((k) => [k, view[k]]))).catch(() => {}); };
@@ -119,9 +122,11 @@ const wordsIn = (v) => (v || '').toLowerCase().split(/\s+/).filter(Boolean);
 // How good the discount is. When two are level, one Haggle saw itself goes first. A store's own claim only counts up to 60%.
 export const size = (d) => (cut(d) < 1 ? 0 : d.proof === 'seen' ? cut(d) + 0.5 : Math.min(cut(d), d.proof === 'post' ? 75 : 60));
 // No interests picked shows them all. With some left out, a deal goes only when every interest it's in is left out.
-export const inArea = (d, { areas, but, other }) => (areas.length && !but ? !d.plain && areas.some((a) => d.areas.includes(a))
+// Types only narrow the interest they belong to. Store-wide sales have no type, so they aren't narrowed.
+const inKind = (d, a, kinds) => { const mine = (kinds || []).filter((k) => k.startsWith(`${a}/`)); return !mine.length || d.sale || mine.some((k) => d.kinds?.includes(k)); };
+export const inArea = (d, { areas, but, other, kinds }) => (areas.length && !but ? !d.plain && areas.some((a) => d.areas.includes(a) && inKind(d, a, kinds))
   : !(d.areas.length && d.areas.every((a) => areas.includes(a))) && (other || (!d.plain && (d.areas.length > 0 || d.like))));
-const passes = (d, only) => !!d.sale === (view.show === 'sales') && inArea(d, only ? { areas: [only] } : view) && (view.show === 'sales' || ((!view.max || (d.price > 0 && d.price <= view.max)) && cut(d) >= view.off));
+const passes = (d, only, kind) => !!d.sale === (view.show === 'sales') && inArea(d, only ? { areas: [only], kinds: kind ? [kind] : [] } : view) && (view.show === 'sales' || ((!view.max || (d.price > 0 && d.price <= view.max)) && cut(d) >= view.off));
 function chosen(s, words) {
   // Searching looks through everything, whatever the filter says.
   const deals = s.deals.filter((d) => (words.length ? words.every((w) => `${d.title} ${d.seller || ''} ${d.source}`.toLowerCase().includes(w)) : passes(d)));
@@ -130,14 +135,22 @@ function chosen(s, words) {
   if (view.sort === 'low') deals.sort((a, b) => (a.price || 1e9) - (b.price || 1e9));
   return deals;
 }
-const filterCount = () => (view.max ? 1 : 0) + (view.off ? 1 : 0) + (view.show === 'sales' ? 1 : 0) + (view.other ? 1 : 0) + view.areas.length;
+const filterCount = () => (view.max ? 1 : 0) + (view.off ? 1 : 0) + (view.show === 'sales' ? 1 : 0) + (view.other ? 1 : 0) + view.areas.length + view.kinds.length;
 const picked = (id) => view.but !== view.areas.includes(id);
 // Picking the last one is the same as Select all, and dropping the last one the same as Deselect all.
 export function flip({ areas, but }, id, all) {
   const next = areas.includes(id) ? areas.filter((x) => x !== id) : [...areas, id];
   return all.every((x) => next.includes(x)) ? { areas: [], but: !but } : { areas: next, but };
 }
-const toggleArea = (id) => change(flip(view, id, shown().map((a) => a.id)));
+// Types go when the interest they belong to is no longer picked.
+const tidyKinds = ({ areas, but }) => view.kinds.filter((k) => !but && areas.some((a) => kindsOf(a).includes(k)));
+const toggleArea = (id) => { const next = flip(view, id, shown().map((a) => a.id)); change({ ...next, kinds: tidyKinds(next) }); };
+const toggleKind = (key) => change({ kinds: view.kinds.includes(key) ? view.kinds.filter((k) => k !== key) : [...view.kinds, key] });
+// Only types with something in them now, plus any you've picked.
+const kindChips = (id, after) => kindsOf(id).map((k) => [k, app.state.deals.filter((d) => passes(d, id, k)).length]).filter(([k, n]) => n || view.kinds.includes(k)).map(([k, n]) => chip(kindName(k), n, view.kinds.includes(k), () => { toggleKind(k); after(); }, hue(id)));
+// The most any picked interest is set to spend, or null if one has no limit.
+const topBudget = () => { const on = app.state.config.interests.filter((a) => picked(outerId(a)) || (!view.areas.length && !view.but)); return on.length && on.every((a) => a.max) ? Math.max(...on.map((a) => a.max)) : null; };
+const outerId = (a) => (app.state.config.interests.some((x) => x.id === a.in) ? a.in : a.id);
 // Choosing a filter further down the list brings you back to its first result.
 const backUp = () => { const r = document.querySelector('#results'); const top = r ? r.getBoundingClientRect().top + scrollY - 130 : 0; if (r && scrollY > top) scrollTo(0, Math.max(0, top)); };
 const chip = (name, n, on, act, color = '') => { const b = btn('', act, color); b.append(name, n ? el('small', String(n)) : ''); b.setAttribute('aria-pressed', String(on)); return b; };
@@ -146,23 +159,29 @@ function openFilter() {
   const s = app.state;
   const show = btn('', closeSheet, '');
   const areas = el('div', { className: 'chips wrap', role: 'group', ariaLabel: 'Interests' });
-  const every = btn('', () => { change({ areas: [], but: !(view.but && !view.areas.length) }); update(); }, 'slim quiet');
+  const every = btn('', () => { change({ areas: [], but: !(view.but && !view.areas.length), kinds: [] }); update(); drawPrice(); }, 'slim quiet');
   const hint = el('small');
+  const kinds = el('div');
+  const price = el('div');
   const draw = () => {
     every.textContent = view.but && !view.areas.length ? 'Deselect all' : 'Select all';
     // Always one line, so nothing moves under your finger.
-    hint.textContent = view.but ? 'Tap any you don’t want to see.' : view.areas.length ? 'Only the ones you picked show.' : 'With none picked, every interest shows.';
-    areas.replaceChildren(...shown().map((a) => chip(a.name, s.deals.filter((d) => passes(d, a.id)).length, picked(a.id), () => { toggleArea(a.id); update(); }, hue(a.id))));
+    hint.textContent = view.but ? 'Tap any you don’t want to see.' : view.areas.length ? 'Only the ones you picked show.' : 'Pick one to choose types within it.';
+    areas.replaceChildren(...shown().map((a) => chip(a.name, s.deals.filter((d) => passes(d, a.id)).length, picked(a.id), () => { toggleArea(a.id); update(); drawPrice(); }, hue(a.id))));
+    kinds.replaceChildren(...(view.but ? [] : shown().filter((a) => view.areas.includes(a.id))).flatMap((a) => { const row = kindChips(a.id, update); return row.length ? [el('div', { className: 'field' }, el('span', `${a.name} types`), el('div', { className: 'chips wrap', role: 'group', ariaLabel: `${a.name} types` }, row))] : []; }));
     const n = s.deals.filter((d) => passes(d)).length;
     show.textContent = n ? `Show ${n} ${view.show === 'sales' ? (n === 1 ? 'sale' : 'sales') : n === 1 ? 'deal' : 'deals'}` : 'Nothing matches yet';
   };
   const update = () => { draw(); app.redraw(); };
+  // It stops at your own budget, since nothing over that is shown anyway.
+  const drawPrice = () => { const cap = topBudget(); price.replaceChildren(budgetSlider(view.max || null, { label: 'Price', cap, top: cap ? `Up to your budget, ${dollars(cap)}` : 'Any price within your budgets', onmove: (v) => { change({ max: v || 0 }); draw(); }, ondone: () => app.redraw() }).node); };
   const row = (label, key, options) => el('div', { className: 'field' }, el('span', label), seg(options.map(([v, t]) => [String(v), t]), String(view[key]), (v) => { change({ [key]: typeof BLANK[key] === 'number' ? Number(v) : v }); update(); }, label));
   const other = tick('Include everything else', view.other, 'Other topics, and brands Haggle doesn’t know');
   other.input.onchange = () => { change({ other: other.input.checked }); update(); };
   draw();
-  sheet('Filter deals', el('div', { className: 'field' }, el('div', { className: 'field-top' }, el('span', 'Interests'), every), areas, hint),
-    row('Discount', 'off', [[0, 'Any'], [20, '20%+'], [35, '35%+'], [50, '50%+']]), row('Price', 'max', [[0, 'Any'], [25, '$25'], [50, '$50'], [100, '$100'], [250, '$250']]),
+  drawPrice();
+  sheet('Filter deals', el('div', { className: 'field' }, el('div', { className: 'field-top' }, el('span', 'Interests'), every), areas, hint), kinds, price,
+    row('Discount', 'off', [[0, 'Any'], [20, '20%+'], [35, '35%+'], [50, '50%+']]),
     row('Show', 'show', [['items', 'Single products'], ['sales', 'Store-wide sales']]), other,
     actions(btn('Clear', () => { change({ ...BLANK }); app.redraw(); openFilter(); }, 'quiet'), show));
 }
@@ -173,9 +192,10 @@ export function drawDeals() {
   const top = goodNow(s);
   // An interest you've since removed can't stay in the filter.
   view.areas = view.areas.filter((id) => areaName(id));
+  view.kinds = tidyKinds(view);
   const words = wordsIn(view.find);
   const one = shown().filter((a) => picked(a.id));
-  const rates = words.length || one.length !== 1 ? [] : s.rates.filter((r) => r.area === one[0].id);
+  const rates = words.length || one.length !== 1 ? [] : s.rates.filter((r) => r.area === one[0].id && (!view.kinds.length || view.kinds.includes(r.kind)));
   const bell = btn('', openAlerts, 'round tool', fresh ? `Alerts, ${fresh} new` : 'Alerts'); bell.append(icon('bell'), fresh ? el('i', String(fresh)) : '');
   const finder = btn('', () => { view.find = view.find === null ? '' : null; app.redraw(); document.querySelector('#find')?.focus(); }, 'round tool', view.find === null ? 'Search deals' : 'Close search'); finder.append(icon(view.find === null ? 'search' : 'close'));
   const checked = Math.max(s.ticked || 0, ...s.feeds.map((f) => f.at || 0));
@@ -186,17 +206,23 @@ export function drawDeals() {
   const n = filterCount();
   const filter = btn('', openFilter, 'filter', n ? `Filter, ${n} on` : 'Filter'); filter.append(icon('filter'), n ? el('i', String(n)) : 'Filter');
   const counts = shown().map((a) => [a, s.deals.filter((d) => passes(d, a.id)).length]).filter(([a, c]) => c || view.areas.includes(a.id));
-  const row = el('div', { className: 'chips bar', role: 'group', ariaLabel: 'Show deals for' }, filter, chip('All', 0, !view.areas.length, () => { change({ areas: [], but: false }); app.redraw(); backUp(); }), counts.map(([a, c]) => chip(a.name, c, picked(a.id), () => { toggleArea(a.id); app.redraw(); backUp(); }, hue(a.id))));
+  const row = el('div', { className: 'chips', role: 'group', ariaLabel: 'Show deals for' }, filter, chip('All', 0, !view.areas.length, () => { change({ areas: [], but: false, kinds: [] }); app.redraw(); backUp(); }), counts.map(([a, c]) => chip(a.name, c, picked(a.id), () => { toggleArea(a.id); app.redraw(); backUp(); }, hue(a.id))));
   // Tapping one redraws the row, so it's put back where you'd scrolled it.
   row.onscroll = () => { view.chipsAt = row.scrollLeft; };
   const chipsAt = view.chipsAt || 0;
-  queueMicrotask(() => { row.scrollLeft = chipsAt; });
+  // With one interest picked, its types get a row of their own.
+  const types = !view.but && view.areas.length === 1 ? kindChips(view.areas[0], () => { app.redraw(); backUp(); }) : [];
+  const typeRow = types.length > 1 || view.kinds.length ? el('div', { className: 'chips types', role: 'group', ariaLabel: `${areaName(view.areas[0])} types` }, types) : null;
+  if (typeRow) typeRow.onscroll = () => { view.typesAt = typeRow.scrollLeft; };
+  const typesAt = view.typesFor === view.areas[0] ? view.typesAt || 0 : 0;
+  view.typesFor = view.areas[0];
+  queueMicrotask(() => { row.scrollLeft = chipsAt; if (typeRow) typeRow.scrollLeft = typesAt; });
   return [
     el('header', {}, el('div', {}, el('h1', 'Deals'), checked ? el('small', `Updated ${ago(checked)}`) : null), el('div', { className: 'tools' }, finder, bell)),
     box,
     words.length ? null : top,
     app.looking ? panel('Setting up for the first time', app.looking.of ? `Searching stores for each of your interests, ${app.looking.of - s.toStart} of ${app.looking.of} done. You can leave this open for a minute or two.` : 'Reading the latest deals…', app.looking.of ? el('p', { className: 'small' }, 'This happens once. After this, updates run on a schedule, and opening the app never uses a search.') : null) : null,
-    words.length ? heading('Search results') : row,
+    words.length ? heading('Search results') : el('div', { className: 'bar' }, row, typeRow),
     rates.length ? ratesPart(rates) : null,
     results,
   ];
@@ -207,7 +233,7 @@ function sortBar(n) {
 }
 function resultList(deals, words, s) {
   if (!deals.length && words.length) return [panel('No deals match that', 'Haggle can look for it in stores and watch its price instead.', trackBtn(() => view.find, 'Find it and track it'))];
-  if (!deals.length) return [filterCount() && s.deals.length ? panel('Nothing matches this filter', view.show === 'sales' ? 'No store-wide sales in these interests right now.' : 'Try a smaller discount, a higher price or more interests.', btn('Clear filter', () => { change({ ...BLANK }); app.redraw(); }, 'quiet')) : emptyDeals(s)];
+  if (!deals.length) return [filterCount() && s.deals.length ? panel('Nothing matches this filter', view.show === 'sales' ? 'No store-wide sales in these interests right now.' : 'Try a smaller discount, a higher price, or more interests or types.', btn('Clear filter', () => { change({ ...BLANK }); app.redraw(); }, 'quiet')) : emptyDeals(s)];
   const ranked = !words.length && view.sort === 'cut' && view.show === 'items';
   const shown = deals.slice(0, view.shown);
   const lead = ranked && shown[0].pic && size(shown[0]) >= 20 ? shown[0] : null;
@@ -240,7 +266,9 @@ function openDeal(d) {
   learned('open', d);
   const go = openLink('Open deal', d.link);
   go.addEventListener('click', () => learned('go', d));
-  const again = d.find && !d.pic && d.areas[0] ? btn('Load picture, uses 1 search', () => run(again, async () => { await send(`/areas/${d.areas[0]}`, { find: d.find }); const now = app.state.deals.find((x) => x.id === d.id); if (now?.pic) openDeal(now); else { again.remove(); toast('No picture for this one'); } }), 'quiet wide gap-below') : null;
+  // The search belongs to the interest that asked for it, which may sit inside the one shown.
+  const asked = app.state.config.interests.find((a) => a.finds.includes(d.find))?.id;
+  const again = d.find && !d.pic && asked ? btn('Load picture, uses 1 search', () => run(again, async () => { await send(`/areas/${asked}`, { find: d.find }); const now = app.state.deals.find((x) => x.id === d.id); if (now?.pic) openDeal(now); else { again.remove(); toast('No picture for this one'); } }), 'quiet wide gap-below') : null;
   sheet(d.title,
     d.pic ? picturePart('deal', d.id, d.title) : again,
     el('div', { className: 'facts' + (d.proof === 'seen' ? ' good' : '') }, priceLine({ price: d.price, tag: 'See the sale', was: d.low ? null : d.was, off: cut(d), less: d.low, sure: d.proof === 'seen' }), el('small', comma(proofText(d), d.find || !d.source ? `at ${d.source}` : d.seller && d.seller !== d.source ? `${d.seller}, posted on ${d.source}` : d.source, ago(d.at), caution(d.seller || d.source)))),

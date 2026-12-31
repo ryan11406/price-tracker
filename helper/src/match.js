@@ -142,6 +142,12 @@ export const telling = (title) => [...new Set(tokens(title).map(stem))].filter((
 // True when a title has one of an interest's words to leave out, such as women's.
 export const skipped = (title, area) => { const line = ` ${tokens(title).map(stem).join(' ')} `; return !!area.skip?.some((w) => { const t = tokens(w).map(stem).join(' '); return t && line.includes(` ${t} `); }); };
 
+// Which type within an interest a title is, going by the first one with a matching word. What comes in the box doesn't count.
+export function kindOf(title, area) {
+  const line = ` ${tokens(itself(String(title || ''))).map(stem).join(' ')} `;
+  return area?.kinds?.find((k) => k.words.some((w) => { const t = tokens(w).map(stem).join(' '); return t && line.includes(` ${t} `); }))?.name || null;
+}
+
 // Which of your interests a deal belongs to.
 export function areasFor(title, interests) {
   const words = tokens(title).map(stem);

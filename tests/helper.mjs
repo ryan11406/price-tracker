@@ -577,6 +577,23 @@ test('words an interest leaves out also remove deals already found for it', asyn
   });
 });
 
+test('an interest with types only takes deals that are one of them, and says which', async () => {
+  const env = makeEnv();
+  const knives = { id: 'edc', name: 'EDC', words: ['flashlight', 'olight', 'leatherman'], finds: ['olight flashlight'], kinds: [{ name: 'Lights', words: ['flashlight'] }, { name: 'Tools', words: ['multitool'] }] };
+  await online([['google_shopping', shop(['Olight Baton 4 Flashlight', 40, 'BladeHQ', { extracted_old_price: 80 }])], ['dealnews.com', rss(['Leatherman Wave Multitool with flashlight for $80', 'https://www.dealnews.com/a'], ['Leatherman Leather Belt for $20', 'https://www.dealnews.com/b'])]], async () => {
+    await call(env, '/config', { body: { interests: [knives, { id: 'more', name: 'More', words: ['zzz'], finds: [], in: 'edc', kinds: [{ name: 'X', words: ['zzz'] }] }] } });
+    await env.shelf.checkArea('edc');
+    await call(env, '/feeds', { body: {} });
+    const { deals, rates, config } = (await call(env, '/state')).data;
+    const by = (w) => deals.find((d) => d.title.includes(w));
+    assert.deepEqual([by('Baton').areas, by('Baton').kinds], [['edc'], ['edc/Lights']]);
+    assert.deepEqual([by('Wave').areas, by('Wave').kinds], [['edc'], ['edc/Tools']], 'what comes with it isn’t what it is');
+    assert.deepEqual([by('Belt').areas, by('Belt').stray, by('Belt').like], [[], true, false]);
+    assert.ok(rates.every((r) => r.kind === 'edc/Lights'));
+    assert.deepEqual(config.interests[0].kinds, knives.kinds);
+  });
+});
+
 test('Chrono24 and Jomashop set prices for a watch, but used listings still don’t', async () => {
   const env = makeEnv();
   await online([['google_shopping', shop(['Seiko 5 Sports SRPD55 Automatic Watch', 275, 'Macy\'s'], ['Seiko 5 Sports SRPD55 Automatic Watch', 228, 'Jomashop'], ['Seiko 5 Sports SRPD55 Automatic Watch', 235, 'Chrono24.com - Dealer'], ['Seiko 5 Sports SRPD55 Automatic Watch', 190, 'Chrono24', { second_hand_condition: 'used' }])]], async () => {

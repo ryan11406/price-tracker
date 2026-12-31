@@ -67,6 +67,21 @@ export function card({ photo, title, meta, note, good, onclick, ...cost }) {
     el('span', { className: 'words' }, el('strong', title), priceLine(cost), note ? el('small', { className: 'note-line' }, note) : null, meta ? el('small', meta) : null));
 }
 
+// Steps get wider as prices rise, so one slider covers $25 to $10,000. The far right means no limit, or the budget it's capped at.
+const BUDGETS = [25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7500, 10000];
+export function budgetSlider(max, { label = 'Budget per item', cap = null, top = 'No limit', onmove, ondone } = {}) {
+  const steps = [...new Set([...BUDGETS, ...(max ? [max] : [])])].sort((x, y) => x - y).filter((n) => !cap || n < cap);
+  const input = el('input', { type: 'range', min: 0, max: steps.length, step: 1 });
+  input.value = steps.includes(max) ? steps.indexOf(max) : steps.length;
+  const value = () => steps[Number(input.value)] ?? null;
+  const said = el('small');
+  const say = () => { said.textContent = value() ? `Up to ${dollars(value())}` : top; };
+  input.oninput = () => { say(); onmove?.(value()); };
+  input.onchange = () => ondone?.(value());
+  say();
+  return { value, node: el('label', { className: 'field' }, el('span', label), input, said) };
+}
+
 // ---- Sheets and messages ----
 let toastTimer;
 export function toast(text, act) {

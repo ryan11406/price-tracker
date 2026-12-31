@@ -1,7 +1,7 @@
 // Your watch list, its price history, and the schedule that keeps both current.
 // Searches are the scarce part (250 a month free), so they are paced through the month and the most overdue goes first.
 import { Problem, account, shopping, amazon, amazonLink, explore, flights, page, publicPage, picture, feed, fareFeed, sourceName, DEAL_FEEDS, TOPIC_FEEDS, EXTRA_FEEDS, BRAND_STORES, storeList, LENGTHS, VIBES, webLink } from './sources.js';
-import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, telling, dealWorth, isUsed, shortName, tokens, ENOUGH } from './match.js';
+import { compare, rivalWords, believable, judge, note, median, areasFor, skipped, kindOf, telling, dealWorth, isUsed, shortName, tokens, ENOUGH } from './match.js';
 import { tidyPost, oncePer } from './posts.js';
 import { goodBrand, sameBrand, brandOf } from './brands.js';
 import { trust, onMarket, plainName } from './trust.js';
@@ -47,7 +47,7 @@ export function cleanConfig(c = {}, was = START) {
   try { new Intl.DateTimeFormat('en', { timeZone: zone }); } catch { zone = START.zone; }
   const lengths = [f.lengths].flat().filter((l) => l in LENGTHS);
   return {
-    interests: (Array.isArray(c.interests) ? c.interests : was.interests).slice(0, LIMITS.interests).map((a) => ({ id: text(a.id, 40).replace(/[^\w-]/g, '') || crypto.randomUUID().slice(0, 8), name: text(a.name, 30), words: words(a.words, 40), skip: words(a.skip || [], 20), finds: words(a.finds, 8), level: [-1, 0, 1].includes(Number(a.level)) ? Number(a.level) : 0, extra: a.extra in EXTRA_FEEDS ? a.extra : null, used: !!a.used, max: price(a.max), in: text(a.in, 40).replace(/[^\w-]/g, '') || null })).filter((a) => a.name),
+    interests: (Array.isArray(c.interests) ? c.interests : was.interests).slice(0, LIMITS.interests).map((a) => ({ id: text(a.id, 40).replace(/[^\w-]/g, '') || crypto.randomUUID().slice(0, 8), name: text(a.name, 30), words: words(a.words, 40), skip: words(a.skip || [], 20), finds: words(a.finds, 8), level: [-1, 0, 1].includes(Number(a.level)) ? Number(a.level) : 0, extra: a.extra in EXTRA_FEEDS ? a.extra : null, used: !!a.used, max: price(a.max), in: text(a.in, 40).replace(/[^\w-]/g, '') || null, kinds: (Array.isArray(a.kinds) ? a.kinds : []).slice(0, 8).map((k) => ({ name: text(k?.name, 30), words: words(k?.words || [], 40) })).filter((k) => k.name && k.words.length) })).filter((a) => a.name),
     flights: { from: airports(f.from), lengths: lengths.length ? lengths : ['week'], vibe: f.vibe in VIBES ? f.vibe : 'any', nonstop: !!f.nonstop, underHome: price(f.underHome), underAbroad: price(f.underAbroad) },
     alerts: Object.fromEntries(Object.entries({ ...was.alerts, ...(c.alerts || {}) }).filter(([k]) => k in START.alerts).map(([k, v]) => [k, !!v])),
     learn: c.learn === undefined ? was.learn !== false : !!c.learn,
@@ -70,6 +70,21 @@ const counts = (store, c) => c.stores?.strict === false || trust(store, c.stores
 const inBudget = (ids, cost, interests) => ids.filter((id) => !(cost > interests.find((a) => a.id === id)?.max && interests.find((a) => a.id === id).max));
 // One interest can sit inside another. It keeps its own searches and budget, and shows under the outer one.
 const outer = (id, interests) => { const into = interests.find((a) => a.id === id)?.in; return interests.some((a) => a.id === into) ? into : id; };
+// Settles which interests a deal is in, and which type it is in each. An interest with types only takes deals that are one
+// of them. hint is what was searched for, used when the title itself doesn't say. own is a store you added by hand.
+function place({ hint, own, ...d }, interests) {
+  const of = (id) => interests.find((a) => a.id === id);
+  const ids = inBudget(d.areas, d.price, interests).filter((id) => !skipped(d.title, of(id)));
+  if (d.areas.length && !ids.length) return [];
+  const kinds = new Set();
+  const kept = ids.filter((id) => {
+    if (d.sale || !of(id).kinds?.length) return true;
+    const kind = kindOf(d.title, of(id)) || kindOf(hint, of(id));
+    if (kind) kinds.add(`${outer(id, interests)}/${kind}`);
+    return kind || own;
+  });
+  return [{ ...d, areas: [...new Set(kept.map((id) => outer(id, interests)))], kinds: [...kinds], ...(ids.length && !kept.length ? { stray: true } : {}) }];
+}
 const worthy = (r, c) => counts(r.store, c) && goodBrand(r.title, c.brands, true).ok;
 const itemImage = (i) => i?.offers?.find((o) => o.image)?.image || null;
 const TRIP_DAYS = 3;
@@ -585,7 +600,7 @@ export class Shelf {
     await this.s.put('feedsAt', now);
     await this.s.put('feedsV', 4);
     // Only single products are worth a notification.
-    const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && tidyPost(p, config.brands)?.sale === false && goodBrand(p.title, config.brands).ok && inBudget(this.areasOf(p, config.interests), p.price, config.interests).length);
+    const mine = added.filter((p) => p.from !== 'fd' && this.fair(p, config) && tidyPost(p, config.brands)?.sale === false && goodBrand(p.title, config.brands).ok && place({ title: p.title, price: p.price, areas: this.areasOf(p, config.interests) }, config.interests)[0]?.areas.length);
     const last = (await this.s.get('dealtold')) || 0;
     if (config.alerts.deals && mine.length && now - last > 20 * HOUR) {
       await this.s.put('dealtold', now);
@@ -627,7 +642,7 @@ export class Shelf {
       const marks = telling(d.title).map((w) => [w, word(w)]).filter(([, v]) => v).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
       const liked = marks.filter(([, v]) => v >= 3);
       // Nothing you listed, but close to things you keep going back to.
-      const like = !d.areas.length && !d.plain && (liked.length >= 2 || liked.some(([, v]) => v >= 8));
+      const like = !d.areas.length && !d.plain && !d.stray && (liked.length >= 2 || liked.some(([, v]) => v >= 8));
       const score = (d.areas.length ? Math.max(...d.areas.map((id) => level[id] ?? 0)) : -1) + marks.slice(0, 3).reduce((t, [, v]) => t + gentle(v) * 0.7, 0) + dealWorth(d) * 1.2 - (now - d.at) / HOUR / 30;
       return { d: { ...d, worth: Math.round(dealWorth(d) * 10) / 10, like, why: like ? liked.slice(0, 2).map(([w]) => w) : null }, score, area: d.areas[0] || '' };
     }).sort((a, b) => b.score - a.score);
@@ -846,13 +861,13 @@ export class Shelf {
     const deals = oncePer(tidied, hidden).map(({ text: about, topics: _o, sure, image, ends: _e, chosen, seller, from, was, ...p }) => ({ ...p, ...(was ? { was } : {}), source: sourceName(from), seller: seller || null, brand: judged.get(p.id).brand, plain: !judged.get(p.id).ok, about: about || null, pic: !!image, pick: from === 'dn-hot' || from === 'dn-pick' || !!chosen, badge: { 'dn-pick': 'DealNews editors’ pick', 'dn-hot': 'Popular on DealNews' }[from] || (chosen ? 'DealNews editors’ pick' : null), areas: this.areasOf({ ...p, from, sure }, c.interests) }));
     const shops = new Map((await this.all('shop')).map((x) => [x.host, x]));
     const stores = this.stores(c).map((x) => ({ host: x.host, name: x.name, own: !!x.own, at: shops.get(x.host)?.at || null, note: shops.get(x.host)?.note || null, areas: x.areas }));
-    for (const x of this.stores(c)) for (const f of shops.get(x.host)?.finds || []) if (!hidden.has(f.id) && !goodBrand(f.title, c.brands, true).avoided) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, sale: false, terms: null, source: x.name, seller: x.name, pick: false, areas: x.areas });
+    for (const x of this.stores(c)) for (const f of shops.get(x.host)?.finds || []) if (!hidden.has(f.id) && !goodBrand(f.title, c.brands, true).avoided) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, sale: false, terms: null, source: x.name, seller: x.name, pick: false, areas: x.areas, hint: x.about, own: !!x.own });
     const rates = [];
     for (const a of c.interests) {
       const guide = await this.s.get(`area:${a.id}`);
       if (!guide) continue;
-      for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && worthy(f, c)) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, sale: false, terms: null, source: f.store, find: f.find, seller: f.store, pick: false, areas: [a.id] });
-      for (const f of a.finds) if (guide.rates[f]?.length) rates.push({ area: outer(a.id, c.interests), name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => worthy(r, c) && !(a.max && r.price > a.max)) });
+      for (const f of guide.finds) if (!hidden.has(f.id) && a.finds.includes(f.find) && worthy(f, c)) deals.push({ ...f, image: undefined, pic: !!f.image, about: null, brand: goodBrand(f.title, c.brands, true).brand, plain: false, sale: false, terms: null, source: f.store, find: f.find, seller: f.store, pick: false, areas: [a.id], hint: f.find });
+      for (const f of a.finds) if (guide.rates[f]?.length) rates.push({ area: outer(a.id, c.interests), kind: kindOf(f, a) && `${outer(a.id, c.interests)}/${kindOf(f, a)}`, name: f, history: guide.rates[f], picks: (guide.picks?.[f]?.rows || []).filter((r) => worthy(r, c) && !(a.max && r.price > a.max)) });
     }
     const city = fareFeed(c.flights.from);
     const trips = {};
@@ -862,7 +877,7 @@ export class Shelf {
     const strong = Object.entries(taste.words).map(([w, v]) => [w, faded(v, now)]).sort((a, b) => b[1] - a[1]);
     for (const l of Object.keys(LENGTHS)) { const t = await this.s.get(`trips:${l}`); if (t && c.flights.lengths.includes(l)) trips[l] = { ...t, rows: t.rows.map(({ image, ...r }) => ({ ...r, pic: !!image })) }; }
     return {
-      now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals.flatMap((d) => { const areas = inBudget(d.areas, d.price, c.interests).filter((id) => !skipped(d.title, c.interests.find((a) => a.id === id))); return d.areas.length && !areas.length ? [] : [{ ...d, areas: [...new Set(areas.map((id) => outer(id, c.interests)))] }]; }), taste, c, now).slice(0, 320),
+      now: Date.now(), config: c, items, routes, trips, rates, deals: this.rank(deals.flatMap((d) => place(d, c.interests)), taste, c, now).slice(0, 320),
       taste: { more: strong.filter(([, v]) => v >= 3).slice(0, 12).map(([w]) => w), less: strong.filter(([, v]) => v <= -3).slice(-8).map(([w]) => w) },
       fares: posts.filter((p) => p.from === 'fd' && !hidden.has(p.id)).map(({ from, seller: _s, topics: _p, sure: _q, image, text: about, ends: _n, chosen: _c, ...p }) => ({ ...p, about: about || null, pic: !!image, local: !!city.local })),
       alerts: (await this.s.get('alerts')) || [], budget, stores, every: known([...(await this.pace())].map(([id, d]) => [id, Math.round(d * 10) / 10])), feeds: (await this.s.get('feedsV')) === 4 ? Object.values((await this.s.get('feeds')) || {}) : [],

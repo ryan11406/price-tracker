@@ -12,15 +12,15 @@ export function sampleState() {
   const other = (title, store, price, rating, reviews) => ({ title, store, price, rating, reviews, link, brand: null, at: now - 30 * HOUR_MS });
   const item = (id, name, area, price, history, verdict, offers, similar, more = {}) => ({ id, name, area, price, history, verdict, offers, unsure: [], similar, added: now, url: null, like: 'golf balls', target: null, used: false, quiet: false, wide: true, searched: now, sides: { stores: { at: now }, amazon: { at: now - 26 * HOUR_MS } }, pic: true, ...more });
   const trip = (code, name, country, price, out, len, stops, minutes, airline, verdict = { good: false, why: 'usual', text: 'About the usual price', usual: price, seen: 9 }) => ({ code, name, country, price, out: inDays(out), back: inDays(out + len), stops, minutes, airline, link, length: 'week', pic: true, verdict });
-  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, badge: null, pic: true, worth: 1, about: 'A short description from the deal post shows here, so you know what it is before you open it.', find: null, like: false, why: null, terms: null, sale: false, ...more });
+  const deal = (id, title, price, areas, hours, more = {}) => ({ id, title, price, areas, link, at: now - hours * HOUR_MS, source: 'DealNews', seller: null, brand: null, plain: false, pick: false, badge: null, pic: true, worth: 1, about: 'A short description from the deal post shows here, so you know what it is before you open it.', find: null, like: false, why: null, terms: null, sale: false, kinds: [], ...more });
   return {
     now, enough: 4, ticked: now - 2 * HOUR_MS, trouble: null, toStart: 0, stores: [{ host: 'www.example.com', name: 'Sample Knife Co.', own: false, at: now - 6 * HOUR_MS, note: null, areas: ['gym'] }], every: { golf: 2.1, gym: 4.2, food: 8, tech: 4 }, dropped: 3, unbranded: 1, ready: { search: true, push: false },
     config: {
       interests: [
-        { id: 'golf', name: 'Golf', words: ['golf', 'titleist', 'callaway', 'taylormade', 'rangefinder', 'putter', 'wedge'], finds: ['golf balls dozen', 'golf rangefinder'], skip: [], level: 0, extra: null },
-        { id: 'gym', name: 'Gym', words: ['dumbbell', 'barbell', 'kettlebell', 'weight bench'], finds: ['adjustable dumbbells'], skip: [], level: 0, extra: null },
-        { id: 'food', name: 'Food', words: ['protein powder', 'whey', 'creatine', 'air fryer', 'coffee'], finds: ['whey protein powder 5 lb'], skip: [], level: 0, extra: null },
-        { id: 'tech', name: 'Tech', words: ['iphone', 'airpods', 'headphones', 'usb-c'], finds: ['wireless earbuds'], skip: [], level: 0, extra: null },
+        { id: 'golf', name: 'Golf', words: ['golf', 'titleist', 'callaway', 'taylormade', 'rangefinder', 'putter', 'wedge'], finds: ['golf balls dozen', 'golf rangefinder'], skip: [], level: 0, extra: null, kinds: [{ name: 'Golf balls', words: ['ball'] }, { name: 'Rangefinders', words: ['rangefinder'] }, { name: 'Clubs', words: ['wedge', 'putter'] }, { name: 'Clothes', words: ['polo', 'shoe'] }] },
+        { id: 'gym', name: 'Gym', words: ['dumbbell', 'barbell', 'kettlebell', 'weight bench'], finds: ['adjustable dumbbells'], skip: [], level: 0, extra: null, kinds: [] },
+        { id: 'food', name: 'Food', words: ['protein powder', 'whey', 'creatine', 'air fryer', 'coffee'], finds: ['whey protein powder 5 lb'], skip: [], level: 0, extra: null, kinds: [{ name: 'Protein and creatine', words: ['protein', 'whey', 'creatine'] }, { name: 'Appliances', words: ['air fryer', 'coffee'] }] },
+        { id: 'tech', name: 'Tech', words: ['iphone', 'airpods', 'headphones', 'usb-c'], finds: ['wireless earbuds'], skip: [], level: 0, extra: null, kinds: [] },
       ],
       flights: { from: 'LAX', lengths: ['weekend', 'week'], vibe: 'any', nonstop: false, underHome: 120, underAbroad: 450 }, alerts: { items: true, flights: true, deals: false }, learn: true, stores: { strict: true, trusted: [] }, brands: { strict: true, liked: [], avoided: [] }, watch: [], zone: 'America/Los_Angeles',
     },
@@ -35,9 +35,9 @@ export function sampleState() {
       weekend: { at: now - 20 * HOUR_MS, from: 'LAX', vibe: 'any', rows: [trip('LAS', 'Las Vegas', 'United States', 58, 24, 2, 0, 70, 'Sample Air'), trip('DEN', 'Denver', 'United States', 96, 31, 3, 0, 145, 'Sample Air', { good: true, why: 'target', text: 'Under your $120', usual: 148, seen: 9 })] },
       week: { at: now - 5 * HOUR_MS, from: 'LAX', vibe: 'any', rows: [trip('SJD', 'Cabo San Lucas', 'Mexico', 219, 48, 7, 0, 155, 'Sample Air'), trip('YVR', 'Vancouver', 'Canada', 176, 62, 7, 0, 180, 'Sample Air', { good: true, why: 'low', text: 'Lowest seen, 27% under usual', usual: 241, seen: 9 }), trip('LIM', 'Lima', 'Peru', 438, 70, 7, 1, 640, 'Sample Air', { good: true, why: 'target', text: 'Under your $450', usual: 566, seen: 9 }), trip('HND', 'Tokyo', 'Japan', 684, 81, 7, 0, 700, 'Sample Air'), trip('JFK', 'New York', 'United States', 214, 40, 7, 0, 320, 'Sample Air')] },
     },
-    rates: [{ area: 'golf', name: 'golf balls dozen', history: [[dayAgo(40), 36], [dayAgo(20), 34], [dayAgo(2), 32]], picks: [other('Soft urethane golf balls, 12 pack', 'Fairway Shop', 29.99, 4.6, 812)] }, { area: 'golf', name: 'golf rangefinder', history: [[dayAgo(12), 189]], picks: [] }, { area: 'gym', name: 'adjustable dumbbells', history: [[dayAgo(30), 268], [dayAgo(3), 271]], picks: [] }],
+    rates: [{ area: 'golf', kind: 'golf/Golf balls', name: 'golf balls dozen', history: [[dayAgo(40), 36], [dayAgo(20), 34], [dayAgo(2), 32]], picks: [other('Soft urethane golf balls, 12 pack', 'Fairway Shop', 29.99, 4.6, 812)] }, { area: 'golf', kind: 'golf/Rangefinders', name: 'golf rangefinder', history: [[dayAgo(12), 189]], picks: [] }, { area: 'gym', kind: null, name: 'adjustable dumbbells', history: [[dayAgo(30), 268], [dayAgo(3), 271]], picks: [] }],
     deals: [
-      deal('d1', 'Slope rangefinder with magnet', 119, ['golf'], 9, { worth: 8, was: 159, proof: 'seen', source: 'Fairway Shop' }),
+      deal('d1', 'Slope rangefinder with magnet', 119, ['golf'], 9, { kinds: ['golf/Rangefinders'], worth: 8, was: 159, proof: 'seen', source: 'Fairway Shop' }),
       deal('d3', '300 lb. Olympic barbell and plate set', 279, ['gym'], 6, { worth: 4, was: 499, proof: 'store', source: 'Iron House' }),
       deal('d4', '6-quart air fryer', 48, ['food'], 11, { pick: true, was: 80, proof: 'post', badge: 'DealNews editors’ pick' }),
       deal('d2', 'Moisture wicking golf polos', 40, ['golf'], 2, { terms: 'Two for $40', was: 55, proof: 'post', low: true }),
@@ -45,8 +45,8 @@ export function sampleState() {
       deal('d8', 'Wireless earbuds with charging case', 59, ['tech'], 8),
       deal('d7', 'Rechargeable pocket flashlight and pen set', 34, [], 4, { like: true, why: ['flashlight', 'pocket'] }),
       deal('d9', 'Folding pocket knife, S35VN', 98, ['tech'], 20, { was: 150, proof: 'store', source: 'Sample Knife Co.', seller: 'Sample Knife Co.' }),
-      deal('d10', 'Creatine monohydrate, 500 g', 19, ['food'], 13, { was: 32, proof: 'post', terms: 'Free shipping w/ $35', seller: 'Supplement Barn' }),
-      deal('d11', 'Forged pitching wedge, 56 degree', 84, ['golf'], 26, { was: 140, proof: 'seen', source: 'Big Green Sports', worth: 9 }),
+      deal('d10', 'Creatine monohydrate, 500 g', 19, ['food'], 13, { kinds: ['food/Protein and creatine'], was: 32, proof: 'post', terms: 'Free shipping w/ $35', seller: 'Supplement Barn' }),
+      deal('d11', 'Forged pitching wedge, 56 degree', 84, ['golf'], 26, { kinds: ['golf/Clubs'], was: 140, proof: 'seen', source: 'Big Green Sports', worth: 9 }),
       deal('d6', 'Winter jacket', 35, [], 5, { plain: true }),
     ],
     fares: [{ id: 'f2', title: 'Sample Pacific: Los Angeles – Seoul, South Korea. $612. Roundtrip', price: 612, link, at: now - 11 * HOUR_MS, text: '', local: true, about: null, pic: false }, { id: 'f3', title: 'Sample Air: Los Angeles – Chicago (and vice versa). $138 (Basic Economy) / $208 (Regular Economy). Roundtrip', price: 138, link, at: now - 15 * HOUR_MS, text: '', local: true }, { id: 'f1', title: 'Sample Air: Los Angeles – Oslo, Norway. $451 (Basic Economy) / $561 (Regular Economy). Roundtrip', price: 451, link, at: now - 7 * HOUR_MS, text: '', local: true }],

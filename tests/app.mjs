@@ -97,6 +97,9 @@ test('interests can all be picked, then dropped one at a time', async () => {
   assert.deepEqual(flip(v, 'guns', all), { areas: [], but: false });
   assert.deepEqual(flip(flip(v, 'tech', all), 'golf', all), { areas: [], but: true });
   assert.deepEqual(flip({ areas: ['golf', 'guns'], but: false }, 'tech', all), { areas: [], but: true });
+  // A type narrows its own interest and leaves the others alone.
+  const ball = { areas: ['golf'], kinds: ['golf/Balls'] };
+  assert.deepEqual([['golf/Balls'], ['golf/Clubs'], ['tech/Audio'], []].map((kinds) => inArea(ball, { areas: ['golf'], but: false, kinds })), [true, false, true, true]);
   assert.equal(shown({ areas: ['guns'], but: false }), '00100');
 });
 
