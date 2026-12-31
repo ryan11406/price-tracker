@@ -1,7 +1,7 @@
 // Your interests and airports, kept in this public repo as a locked file (setup.json) that only your setup code opens.
 // Enter the code once. After that, a newer setup is picked up by itself, and anything you changed in the app stays yours.
 const ROUNDS = 600000;
-const to64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const to64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
 const from64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 // Spaces, dashes and letter case don't matter.
 export const tidyCode = (code) => String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
