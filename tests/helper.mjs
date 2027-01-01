@@ -604,12 +604,12 @@ test('an interest inside another shows under it and keeps its own budget', async
 
 test('words an interest leaves out also remove deals already found for it', async () => {
   const env = makeEnv();
-  await online([['google_shopping', shop(['Kizer Folding Knife', 40, 'BladeHQ', { extracted_old_price: 80 }])]], async () => {
+  await online([['google_shopping', shop(['Spyderco Folding Knife', 40, 'BladeHQ', { extracted_old_price: 80 }])]], async () => {
     const knives = { id: 'knives', name: 'Knives', words: ['folding knife'], finds: ['folding knife'] };
     await call(env, '/config', { body: { interests: [knives] } });
     await env.shelf.checkArea('knives');
     assert.equal((await call(env, '/state')).data.deals.length, 1);
-    await call(env, '/config', { body: { interests: [{ ...knives, skip: ['kizer'] }] } });
+    await call(env, '/config', { body: { interests: [{ ...knives, skip: ['spyderco'] }] } });
     assert.equal((await call(env, '/state')).data.deals.length, 0);
   });
 });

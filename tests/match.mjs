@@ -150,3 +150,9 @@ test('gun makers’ names on cheap knives don’t count, and their guns still do
   for (const t of ['Smith & Wesson M&P 9 Shield Plus Pistol', 'Walther PDP Compact 9mm Pistol', 'Benchmade Bugout Folding Knife']) assert.equal(goodBrand(t, {}, true).ok, true, t);
   assert.equal(goodBrand('Smith & Wesson Folding Knife', { liked: ['Smith & Wesson'] }, true).ok, true);
 });
+
+test('a leave-out word ending in * also catches longer versions of it', () => {
+  const pc = [{ id: 'pc', words: ['motherboard', 'graphics card'], skip: ['b760*', 'rx'] }];
+  for (const title of ['MSI B760 Motherboard', 'MSI B760M Motherboard', 'ASUS Prime B760-PLUS Motherboard', 'Sapphire Pulse RX 7900 XT Graphics Card']) assert.deepEqual(areasFor(title, pc), [], title);
+  for (const title of ['MSI B850 Motherboard', 'ASUS RTX 5070 Graphics Card']) assert.deepEqual(areasFor(title, pc), ['pc'], title);
+});

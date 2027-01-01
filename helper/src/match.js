@@ -139,8 +139,11 @@ export function note(history, day, price, keep = 400) {
 const DULL = new Set(['free', 'shipping', 'sale', 'deal', 'save', 'saving', 'price', 'off', 'from', 'more', 'most', 'best', 'hit', 'drop', 'low', 'all', 'time', 'today', 'only', 'now', 'get', 'and', 'your', 'you', 'this', 'that', 'are', 'its', 'has', 'new', 'latest', 'reg', 'amazon', 'walmart', 'target', 'ebay', 'costco', 'christma', 'holiday', 'friday', 'black', 'white', 'blue', 'red', 'green', 'gray', 'grey', 'silver', 'color', 'size', 'pair', 'piece', 'men', 'women', 'exclusive', 'discount', 'return', 'launch', 'includ', 'including', 'when', 'over', 'under', 'just', 'here', 'back', 'code', 'coupon', 'prime', 'member', 'day', 'week', 'year', 'flash', 'clearance', 'live', 'check', 'w', 'x', 'up', 'to', 'at', 'on', 'or', 'is', 'as', 'it']);
 export const telling = (title) => [...new Set(tokens(title).map(stem))].filter((w) => w.length >= 3 && !hasDigit(w) && !FILLER.has(w) && !DULL.has(w) && !VERSION.has(w)).slice(0, 8);
 
+// Whether a title has a word or phrase. Ending one with * matches anything that starts that way: b760* finds B760M and B760-PLUS.
+const said = (title) => { const line = ` ${tokens(title).map(stem).join(' ')} `; return (w) => { const t = tokens(w).map(stem).join(' '); return !!t && line.includes(` ${t}${/\*\s*$/.test(w) ? '' : ' '}`); }; };
+
 // True when a title has one of an interest's words to leave out, such as women's.
-export const skipped = (title, area) => { const line = ` ${tokens(title).map(stem).join(' ')} `; return !!area.skip?.some((w) => { const t = tokens(w).map(stem).join(' '); return t && line.includes(` ${t} `); }); };
+export const skipped = (title, area) => !!area.skip?.some(said(title));
 
 // Which type within an interest a title is, going by the first one with a matching word. What comes in the box doesn't count.
 export function kindOf(title, area) {
@@ -150,8 +153,6 @@ export function kindOf(title, area) {
 
 // Which of your interests a deal belongs to.
 export function areasFor(title, interests) {
-  const words = tokens(title).map(stem);
-  const line = ` ${words.join(' ')} `;
-  const has = (w) => { const t = tokens(w).map(stem).join(' '); return t && line.includes(` ${t} `); };
-  return interests.filter((a) => a.words.some(has) && !a.skip?.some(has)).map((a) => a.id);
+  const has = said(title);
+  return interests.filter((a) => a.words.some((w) => has(w)) && !a.skip?.some((w) => has(w))).map((a) => a.id);
 }
